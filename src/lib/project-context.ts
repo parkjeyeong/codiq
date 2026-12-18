@@ -1,6 +1,5 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import type { ChatMessage } from "../types.js";
 
 const IGNORED_DIRS = new Set([
   ".git",
@@ -39,18 +38,8 @@ interface ScanResult {
   fileSnippets: string[];
 }
 
-export function createBaseMessages(systemPrompt: string, cwd: string): ChatMessage[] {
-  return [
-    { role: "system", content: systemPrompt },
-    {
-      role: "system",
-      content: `현재 사용자가 CLI를 실행한 작업 디렉터리는 ${cwd} 입니다. 사용자가 현재 프로젝트, 파일 구조, 코드 수정, 리팩토링, 특정 파일 동작을 묻는 경우 이 디렉터리를 기준으로 답변하세요.`,
-    },
-  ];
-}
-
 export async function buildProjectContext(rootDir: string): Promise<string> {
-  const scan = await scanDirectory(rootDir, 0, []);
+  const scan = await scanDirectory(rootDir, rootDir, 0, []);
   const topLevelEntries = await listTopLevelEntries(rootDir);
   const lines: string[] = [];
 
@@ -65,14 +54,19 @@ export async function buildProjectContext(rootDir: string): Promise<string> {
   }
   if (scan.fileSnippets.length > 0) {
     lines.push("file snippets:");
-    lines.push(...scan.fileSnippets.map((snippet) => `- ${snippet}`));
+    lines.push(...scan.fileSnippets.slice(0, MAX_SNIPPETS).map((snippet) => `- ${snippet}`));
   }
 
   return lines.join("\n");
 }
 
 /** `visited`는 재귀 호출 사이에 공유되며, 전체 스캔 파일 수를 MAX_FILES로 제한한다. */
-async function scanDirectory(dir: string, depth: number, visited: string[]): Promise<ScanResult> {
+async function scanDirectory(
+  rootDir: string,
+  dir: string,
+  depth: number,
+  visited: string[],
+): Promise<ScanResult> {
   const result: ScanResult = { keyFiles: [], sourceFiles: [], fileSnippets: [] };
   if (depth > MAX_DEPTH || visited.length >= MAX_FILES) return result;
 
@@ -82,7 +76,7 @@ async function scanDirectory(dir: string, depth: number, visited: string[]): Pro
 
     if (entry.isDirectory()) {
       if (IGNORED_DIRS.has(entry.name)) continue;
-      const nested = await scanDirectory(path.join(dir, entry.name), depth + 1, visited);
+      const nested = await scanDirectory(rootDir, path.join(dir, entry.name), depth + 1, visited);
       result.keyFiles.push(...nested.keyFiles);
       result.sourceFiles.push(...nested.sourceFiles);
       result.fileSnippets.push(...nested.fileSnippets);
@@ -93,7 +87,7 @@ async function scanDirectory(dir: string, depth: number, visited: string[]): Pro
     if (IGNORED_FILE_PREFIXES.some((prefix) => entry.name.startsWith(prefix))) continue;
 
     const fullPath = path.join(dir, entry.name);
-    const relativePath = path.relative(process.cwd(), fullPath) || entry.name;
+    const relativePath = path.relative(rootDir, fullPath) || entry.name;
     visited.push(relativePath);
 
     if (KEY_FILES.has(entry.name)) result.keyFiles.push(relativePath);

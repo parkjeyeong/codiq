@@ -1,49 +1,68 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { resolveEndpoint } from "./endpoint.js";
+import { isNotFound } from "./paths.js";
 
 const CONFIG_DIR = path.join(os.homedir(), ".codiq");
 const CONFIG_PATH = path.join(CONFIG_DIR, "config.json");
 
-interface StoredConfig {
+export interface StoredConfig {
   ollamaApiKey?: string;
+  baseUrl?: string;
+  model?: string;
 }
 
+/** 저장된 Key만 지우고 서버 주소와 모델은 남긴다. 저장된 Key가 없으면 false를 반환한다. */
 export async function clearStoredApiKey(): Promise<boolean> {
-  try {
-    await rm(CONFIG_PATH, { force: true });
-    return true;
-  } catch {
-    return false;
-  }
+  const config = await readConfig();
+  if (!config.ollamaApiKey) return false;
+  await updateConfig({ ollamaApiKey: undefined });
+  return true;
 }
 
-/** 환경 변수 → 저장된 설정 파일 → 터미널 입력 순으로 API Key를 찾는다. */
-export async function resolveApiKey(): Promise<string> {
+/**
+ * Ollama Cloud는 환경 변수 → 저장된 설정 파일 → 터미널 입력 순으로 API Key를 찾는다.
+ * 다른 서버에는 Cloud Key를 보내지 않고, CODIQ_API_KEY가 있을 때만 그 값을 쓴다.
+ */
+export async function resolveApiKey(baseUrl: string): Promise<string | null> {
+  if (!resolveEndpoint(baseUrl).isCloud) return process.env.CODIQ_API_KEY?.trim() || null;
+
   const envKey = process.env.OLLAMA_API_KEY?.trim();
   if (envKey) return envKey;
 
-  const storedKey = await readStoredApiKey();
+  const storedKey = (await readConfig()).ollamaApiKey?.trim();
   if (storedKey) return storedKey;
 
   const enteredKey = await promptForApiKey();
-  await saveApiKey(enteredKey);
+  await updateConfig({ ollamaApiKey: enteredKey });
   console.log("Ollama Cloud API Key 설정이 완료되었습니다.");
   return enteredKey;
 }
 
-async function readStoredApiKey(): Promise<string | null> {
+export async function readConfig(): Promise<StoredConfig> {
+  let raw: string;
   try {
-    const raw = await readFile(CONFIG_PATH, "utf8");
-    return (JSON.parse(raw) as StoredConfig).ollamaApiKey?.trim() || null;
+    raw = await readFile(CONFIG_PATH, "utf8");
+  } catch (error) {
+    if (isNotFound(error)) return {};
+    throw error;
+  }
+
+  try {
+    return (JSON.parse(raw) as StoredConfig | null) ?? {};
   } catch {
-    return null;
+    throw new Error(`설정 파일을 읽을 수 없습니다. JSON 형식을 확인하세요: ${CONFIG_PATH}`);
   }
 }
 
-async function saveApiKey(apiKey: string): Promise<void> {
+/** 기존 설정에 덮어쓴다. 값이 undefined인 항목은 삭제된다. */
+export async function updateConfig(changes: StoredConfig): Promise<void> {
+  const config = { ...(await readConfig()), ...changes };
   await mkdir(CONFIG_DIR, { recursive: true });
-  await writeFile(CONFIG_PATH, JSON.stringify({ ollamaApiKey: apiKey }, null, 2), "utf8");
+  await writeFile(CONFIG_PATH, JSON.stringify(config, null, 2), { encoding: "utf8", mode: 0o600 });
+  // mode는 새 파일에만 적용되므로 기존 파일의 권한도 맞춘다.
+  await chmod(CONFIG_PATH, 0o600);
 }
 
 async function promptForApiKey(): Promise<string> {

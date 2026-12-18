@@ -8,9 +8,10 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "test": "node scripts/test.mjs",
     "build": "npm run typecheck && node scripts/build.mjs",
     "prepublishOnly": "npm run build",
-    "dev": "node --loader ts-node/esm src/index.ts",
+    "dev": "node scripts/build.mjs && node dist/index.js",
     "format": "prettier --write .",
     "codiq": "node dist/index.js"
   },

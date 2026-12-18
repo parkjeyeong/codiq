@@ -3,9 +3,12 @@ import { Command } from "commander";
 import { render } from "ink";
 import React from "react";
 import "dotenv/config";
-import { clearStoredApiKey, resolveApiKey } from "./lib/config.js";
+import { clearStoredApiKey, readConfig, resolveApiKey, updateConfig } from "./lib/config.js";
+import { resolveEndpoint } from "./lib/endpoint.js";
+import { needsSetup, runSetup } from "./lib/setup.js";
 import type { CliOptions } from "./types.js";
 import { App } from "./ui/App.js";
+import { VERSION } from "./version.js";
 
 const program = new Command();
 
@@ -28,20 +31,61 @@ program
   });
 
 program
-  .name("codiq")
-  .description("A simple Ollama Cloud CLI tool")
-  .version("1.0.0")
-  .option("-m, --model <model>", "모델명", DEFAULT_MODEL)
-  .option("-u, --base-url <url>", "API URL", DEFAULT_BASE_URL)
-  .option("-s, --system <text>", "System 프롬프트", DEFAULT_SYSTEM_PROMPT)
-  .option("--stream", "스트리밍 출력", true)
-  .action(async (options: CliOptions) => {
-    const apiKey = await resolveApiKey();
-    startApp(apiKey, options);
+  .command("setup")
+  .description("사용할 LLM 서버를 대화형으로 다시 설정합니다.")
+  .action(async () => {
+    await runSetup();
+    await resolveApiKey((await readConfig()).baseUrl ?? DEFAULT_BASE_URL);
   });
 
-await program.parseAsync();
+program
+  .command("config")
+  .description("기본으로 사용할 서버 주소와 모델을 저장하거나 확인합니다.")
+  .option("-m, --model <model>", "기본 모델명")
+  .option("-u, --base-url <url>", "기본 API URL")
+  .option("--reset", "저장된 서버 주소와 모델을 지우고 기본값으로 되돌립니다.")
+  .action(async (options: { model?: string; baseUrl?: string; reset?: boolean }) => {
+    if (options.baseUrl) resolveEndpoint(options.baseUrl);
+    if (options.reset) await updateConfig({ baseUrl: undefined, model: undefined });
+    if (options.baseUrl) await updateConfig({ baseUrl: options.baseUrl });
+    if (options.model) await updateConfig({ model: options.model });
 
-function startApp(apiKey: string, options: CliOptions): void {
+    const config = await readConfig();
+    console.log(`base-url: ${config.baseUrl ?? `${DEFAULT_BASE_URL} (기본값)`}`);
+    console.log(`model: ${config.model ?? `${DEFAULT_MODEL} (기본값)`}`);
+  });
+
+program
+  .name("codiq")
+  .description("Ollama Cloud와 로컬 LLM 서버를 지원하는 코딩 CLI")
+  .version(VERSION)
+  // config 뒤에 오는 --model, --base-url을 하위 명령의 옵션으로 처리한다.
+  .enablePositionalOptions()
+  .option("-m, --model <model>", `모델명 (기본값: 저장된 설정 또는 ${DEFAULT_MODEL})`)
+  .option("-u, --base-url <url>", `API URL (기본값: 저장된 설정 또는 ${DEFAULT_BASE_URL})`)
+  .option("-s, --system <text>", "System 프롬프트", DEFAULT_SYSTEM_PROMPT)
+  .option("--stream", "스트리밍 출력", true)
+  .action(async (flags: Partial<CliOptions> & Pick<CliOptions, "system" | "stream">) => {
+    let config = await readConfig();
+    if (!flags.baseUrl && needsSetup(config)) {
+      await runSetup();
+      config = await readConfig();
+    }
+    const options: CliOptions = {
+      ...flags,
+      model: flags.model ?? config.model ?? DEFAULT_MODEL,
+      baseUrl: flags.baseUrl ?? config.baseUrl ?? DEFAULT_BASE_URL,
+    };
+    startApp(await resolveApiKey(options.baseUrl), options);
+  });
+
+try {
+  await program.parseAsync();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+}
+
+function startApp(apiKey: string | null, options: CliOptions): void {
   render(React.createElement(App, { apiKey, options }), { exitOnCtrlC: true });
 }
