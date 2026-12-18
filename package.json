@@ -1,0 +1,43 @@
+{
+  "name": "@fullkkk/codiq",
+  "version": "0.0.15",
+  "type": "module",
+  "main": "./dist/index.js",
+  "bin": {
+    "codiq": "./dist/index.js"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && node scripts/build.mjs",
+    "prepublishOnly": "npm run build",
+    "dev": "node --loader ts-node/esm src/index.ts",
+    "format": "prettier --write .",
+    "codiq": "node dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "commander": "^13.1.0",
+    "dotenv": "^17.4.0",
+    "ink": "^5.2.1",
+    "ink-text-input": "^6.0.0",
+    "react": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^25.5.0",
+    "@types/react": "^19.2.14",
+    "esbuild": "^0.27.5",
+    "prettier": "^3.8.1",
+    "ts-node": "^10.9.2",
+    "typescript": "^6.0.2"
+  }
+}
