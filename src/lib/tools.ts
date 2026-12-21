@@ -1,5 +1,12 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import type { ToolCall } from "../types.js";
+import {
+  DEFAULT_COMMAND_TIMEOUT_SECONDS,
+  formatCommandResult,
+  MAX_COMMAND_TIMEOUT_SECONDS,
+  runShellCommand,
+  type CommandResult,
+} from "./command.js";
 import { buildDiff, type FileDiff } from "./diff.js";
 import { applyPlan, planCreate, planUpdate, type FilePlan } from "./file-operations.js";
 import type { ToolDefinition } from "./llm.js";
@@ -17,15 +24,28 @@ export interface FileChange {
 }
 
 /** 사용자에게 승인을 요청할 파일 변경. */
-export interface ChangeRequest extends FileChange {
+export interface FileChangeRequest extends FileChange {
   diff: FileDiff;
 }
+
+/** 사용자에게 승인을 요청할 명령 실행. */
+export interface CommandRequest {
+  type: "command";
+  command: string;
+  timeoutSeconds: number;
+}
+
+export type ChangeRequest = FileChangeRequest | CommandRequest;
 
 export interface ToolContext {
   cwd: string;
   signal?: AbortSignal;
   onFileChange?: (change: FileChange) => void;
-  /** 없으면 승인 없이 반영한다. false를 반환하면 변경하지 않는다. */
+  onCommandResult?: (result: CommandResult) => void;
+  /**
+   * false를 반환하면 반영하지 않는다. 없으면 파일 변경은 승인 없이 반영하지만,
+   * 명령은 무엇이든 할 수 있으므로 실행하지 않는다.
+   */
   approve?: (request: ChangeRequest) => Promise<boolean>;
 }
 
@@ -70,6 +90,17 @@ export const TOOLS: ToolDefinition[] = [
       path: required(PATH_DESCRIPTION),
       old_text: required("파일에 정확히 한 번 나오는 기존 텍스트"),
       new_text: required("바꿀 텍스트"),
+    },
+  ),
+  defineTool(
+    "run_command",
+    "작업 디렉터리에서 셸 명령을 실행하고 종료 코드와 출력을 받는다. 빌드, 테스트, 린트, git status처럼 결과를 확인하는 데 쓴다. 사용자가 승인해야 실행된다. 입력을 받을 수 없으므로 대화형 명령이나 서버·감시 모드처럼 끝나지 않는 명령은 쓰지 않는다.",
+    {
+      command: required("실행할 명령(예: npm test)"),
+      timeout_seconds: optional(
+        `최대 실행 시간(초). 기본 ${DEFAULT_COMMAND_TIMEOUT_SECONDS}, 최대 ${MAX_COMMAND_TIMEOUT_SECONDS}`,
+        "integer",
+      ),
     },
   ),
 ];
@@ -123,6 +154,12 @@ async function runTool(call: ToolCall, context: ToolContext): Promise<string> {
       );
       return await applyWithApproval(plan, context);
     }
+    case "run_command":
+      return await runCommandWithApproval(
+        getText(call, "command").trim(),
+        getInteger(call, "timeout_seconds"),
+        context,
+      );
     default:
       throw new Error(
         `없는 도구입니다: ${call.name}. 사용할 수 있는 도구: ${TOOLS.map((tool) => tool.name).join(", ")}`,
@@ -148,6 +185,33 @@ async function applyWithApproval(plan: FilePlan, context: ToolContext): Promise<
   await applyPlan(context.cwd, plan, context.signal);
   context.onFileChange?.(change);
   return `${plan.path} 파일을 ${plan.type === "create" ? "생성" : "수정"}했습니다.`;
+}
+
+async function runCommandWithApproval(
+  command: string,
+  requestedTimeout: number | undefined,
+  context: ToolContext,
+): Promise<string> {
+  if (!command) throw new Error("command가 비어 있습니다.");
+  const timeoutSeconds = Math.min(
+    Math.max(requestedTimeout ?? DEFAULT_COMMAND_TIMEOUT_SECONDS, 1),
+    MAX_COMMAND_TIMEOUT_SECONDS,
+  );
+  if (!context.approve) throw new Error("이 환경에서는 명령을 실행할 수 없습니다.");
+
+  const approved = await context.approve({ type: "command", command, timeoutSeconds });
+  context.signal?.throwIfAborted();
+  if (!approved) {
+    return `사용자가 \`${command}\` 실행을 거부했습니다. 같은 명령을 다시 요청하지 말고, 실행하지 않았다는 사실을 알린 뒤 필요하면 다른 방법을 물어보세요.`;
+  }
+
+  const result = await runShellCommand(command, {
+    cwd: context.cwd,
+    timeoutSeconds,
+    signal: context.signal,
+  });
+  context.onCommandResult?.(result);
+  return formatCommandResult(result, timeoutSeconds);
 }
 
 async function readProjectFile(

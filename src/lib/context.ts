@@ -63,12 +63,17 @@ export function isCleared(message: ChatMessage): boolean {
  * 요청이 컨텍스트에 들어가도록 messages를 직접 줄인다. 덜 중요한 것부터 정리한다.
  * 1. 오래된 도구 결과 2. 이전 대화 3. 마지막 단계가 아닌 추론 내용 4. 가장 큰 도구 결과의 뒷부분
  * 추론 내용에는 모델이 읽은 파일을 정리한 내용이 남아 있으므로 원문보다 나중에 지운다.
+ *
+ * turnStart는 이번 질문(user 메시지)의 위치다. 이전 대화는 질문 단위로 통째로 지운다.
+ * 도구 호출과 그 결과 중 하나만 남으면 서버가 요청을 거부하기 때문이다.
+ * 지운 메시지 수만큼 turnStart가 앞당겨지므로, 호출한 쪽은 droppedMessages를 빼서 갱신한다.
  */
 export function fitToContext(
   messages: ChatMessage[],
   tools: ToolDefinition[],
   limit: number,
   key: string,
+  turnStart: number,
 ): TrimResult {
   const budget = limit - reservedForOutput(limit);
   const result: TrimResult = {
@@ -89,11 +94,15 @@ export function fitToContext(
     if (fits()) return result;
   }
 
-  // 맨 앞의 system 메시지 다음부터 이번 질문 전까지가 이전 대화다.
-  const currentUser = findLastIndex(messages, (message) => message.role === "user");
-  while (currentUser - result.droppedMessages > 1) {
-    messages.splice(1, 1);
-    result.droppedMessages += 1;
+  // 맨 앞의 system 메시지 다음부터 이번 질문 전까지가 이전 대화다. 가장 오래된 질문부터 지운다.
+  let currentTurn = turnStart;
+  while (currentTurn > 1) {
+    let next = 2;
+    while (next < currentTurn && messages[next].role !== "user") next += 1;
+    const count = next - 1;
+    messages.splice(1, count);
+    currentTurn -= count;
+    result.droppedMessages += count;
     if (fits()) return result;
   }
 

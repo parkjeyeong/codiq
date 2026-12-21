@@ -116,5 +116,6 @@ function parseTokenCount(value: string): number {
 }
 
 function startApp(apiKey: string | null, options: CliOptions): void {
-  render(React.createElement(App, { apiKey, options }), { exitOnCtrlC: true });
+  // 실수로 종료하지 않도록 Ctrl+C는 App에서 두 번 눌러야 종료하게 처리한다.
+  render(React.createElement(App, { apiKey, options }), { exitOnCtrlC: false });
 }
