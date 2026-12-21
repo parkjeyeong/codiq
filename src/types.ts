@@ -22,7 +22,6 @@ export interface CliOptions {
   model: string;
   baseUrl: string;
   system: string;
-  stream: boolean;
   /** 지정하지 않으면 서버에 물어 알아낸다. */
   contextSize?: number;
 }

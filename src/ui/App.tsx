@@ -5,9 +5,11 @@ import { resolveEndpoint } from "../lib/endpoint.js";
 import type { CommandResult } from "../lib/command.js";
 import type { ContextUsage } from "../lib/context.js";
 import { INSTRUCTIONS_FILE, loadInstructions } from "../lib/instructions.js";
+import { updateConfig } from "../lib/config.js";
 import { fetchModels } from "../lib/setup.js";
-import type { DiffLine } from "../lib/diff.js";
-import type { ChangeRequest, FileChange, FileChangeRequest } from "../lib/tools.js";
+import type { DiffLine, FileDiff } from "../lib/diff.js";
+import { diffSession, revertEdits, type AppliedEdit } from "../lib/edits.js";
+import type { ChangeRequest, FileChange } from "../lib/tools.js";
 import { checkForUpdate, type UpdateInfo } from "../lib/update.js";
 import type { ChatMessage, ChatRole, CliOptions } from "../types.js";
 import { VERSION } from "../version.js";
@@ -43,7 +45,16 @@ const VERSION_LABEL = `v${VERSION}`;
 const FLUSH_INTERVAL_MS = 30;
 const MAX_DIFF_LINES = 200;
 const INPUT_PLACEHOLDER = "메시지를 입력하세요";
-const ASSISTANT_LABEL = "Codiq: ";
+/** 답변 첫 줄의 표시. 이어지는 줄과 답변 안의 블록은 같은 폭만큼 들여쓴다. */
+const ASSISTANT_LABEL = "● ";
+/** 사용자 입력 첫 줄의 표시. 입력창의 ">"와 맞춘다. */
+const USER_LABEL = "> ";
+/** 질문 줄의 배경색 */
+const USER_BACKGROUND = "gray";
+/** 끝에 이미 빈 줄이 있는 항목. 뒤에 오는 질문은 빈 줄을 더 넣지 않는다. */
+const BLANK_AFTER = new Set<StaticContent["kind"]>(["header", "update", "notice"]);
+/** 답변 중간에 끼는 블록. 뒤에 이어지는 답변과 한 줄 띄운다. */
+const BLOCK_KINDS = new Set<StaticContent["kind"]>(["diff", "commandResult", "decision"]);
 const LOGO_LINES = [
   " ██████╗ ██████╗ ██████╗ ██╗ ██████╗",
   "██╔════╝██╔═══██╗██╔══██╗██║██╔═══██╗",
@@ -73,7 +84,7 @@ type StaticContent =
   | { kind: "user"; text: string }
   | { kind: "reply"; text: string; isFirst: boolean }
   | { kind: "notice"; text: string }
-  | { kind: "diff"; request: FileChangeRequest }
+  | { kind: "diff"; title: string; path: string; diff: FileDiff; color: string }
   | { kind: "command"; command: string }
   | { kind: "commandResult"; result: CommandResult }
   | { kind: "decision"; text: string; color: string };
@@ -83,6 +94,8 @@ interface DisplayLine {
   role: ChatRole;
   prefix: string;
   spans: Span[];
+  /** 줄 전체의 배경색. 지정하면 줄 끝까지 공백으로 채워 막대처럼 보이게 한다. */
+  background?: { color: string; width: number };
 }
 
 export function App({ apiKey, options }: AppProps) {
@@ -124,13 +137,27 @@ export function App({ apiKey, options }: AppProps) {
   const [staticKey, setStaticKey] = useState(0);
   const nextStaticId = useRef(1);
   const updateRef = useRef<UpdateInfo | null>(null);
+  /** 요청별로 codiq가 반영한 파일 변경. /undo는 마지막 요청부터 되돌린다. */
+  const undoStackRef = useRef<AppliedEdit[][]>([]);
+  /** 이번 세션에서 반영한 모든 파일 변경. /diff가 처음 상태와 비교하는 데 쓴다. */
+  const sessionEditsRef = useRef<AppliedEdit[]>([]);
+  /** 다음 질문과 함께 모델에 알려줄 내용(예: /undo로 되돌린 파일) */
+  const modelNotesRef = useRef<string[]>([]);
+  /** 모델이 지금 생각하는 내용과, 요청을 보낸 시각 */
+  const reasoningRef = useRef("");
+  const [reasoningTail, setReasoningTail] = useState("");
+  const requestStartRef = useRef(0);
+  /** 모델이 답을 쓰는 중이면 true. 도구를 쓰거나 다음 단계를 생각하기 시작하면 false로 돌아간다. */
+  const answeringRef = useRef(false);
+  const [isAnswering, setIsAnswering] = useState(false);
+  const [now, setNow] = useState(Date.now());
 
   const appendStatic = (item: StaticContent) => {
     const next: StaticItem = { ...item, id: nextStaticId.current++ };
     setStaticItems((previous) => [...previous, next]);
   };
 
-  /** 답변의 한 부분을 출력한다. 처음 그려지는 줄에만 "Codiq:"를 붙인다. */
+  /** 답변의 한 부분을 출력한다. 처음 그려지는 줄에만 "●"를 붙인다. */
   const appendReply = (text: string) => {
     if (renderMarkdown(text, 80).length === 0) return;
     appendStatic({ kind: "reply", text, isFirst: !hasRepliedRef.current });
@@ -149,6 +176,8 @@ export function App({ apiKey, options }: AppProps) {
     committedRef.current += result.consumed;
     for (const piece of result.pieces) appendReply(piece);
     setPendingText(streamedRef.current.slice(committedRef.current));
+    setReasoningTail(lastLine(reasoningRef.current));
+    setIsAnswering(answeringRef.current);
   };
 
   // 토큰마다 다시 그리지 않도록 FLUSH_INTERVAL_MS 단위로 모아서 화면에 반영한다.
@@ -168,6 +197,13 @@ export function App({ apiKey, options }: AppProps) {
   useEffect(() => {
     historyRef.current = history;
   }, [history]);
+
+  // 생각하는 동안 경과 시간을 1초마다 갱신한다.
+  useEffect(() => {
+    if (!isStreaming) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [isStreaming]);
 
   // 지침 파일이 있으면 적용 중이라고 알린다. 내용은 질문할 때마다 다시 읽는다.
   useEffect(() => {
@@ -254,7 +290,15 @@ export function App({ apiKey, options }: AppProps) {
     splitRef.current = { ...createSplitState(), started: splitRef.current.started };
     const isCommand = request.type === "command";
     appendStatic(
-      isCommand ? { kind: "command", command: request.command } : { kind: "diff", request },
+      isCommand
+        ? { kind: "command", command: request.command }
+        : {
+            kind: "diff",
+            title: request.type === "create" ? "새 파일" : "파일 수정",
+            path: request.path,
+            diff: request.diff,
+            color: "yellow",
+          },
     );
     if (autoApproveRef.current[isCommand ? "command" : "file"]) {
       appendStatic({
@@ -392,37 +436,130 @@ export function App({ apiKey, options }: AppProps) {
         return true;
       case "model":
         appendStatic({ kind: "user", text: value.trim() });
-        changeModel(args);
+        void changeModel(args);
         return true;
       case "init":
         void submitMessage(value.trim(), INIT_PROMPT);
+        return true;
+      case "undo":
+        appendStatic({ kind: "user", text: value.trim() });
+        void undoLastChange();
+        return true;
+      case "diff":
+        appendStatic({ kind: "user", text: value.trim() });
+        void showSessionDiff();
         return true;
       default:
         return false;
     }
   };
 
-  const changeModel = (name: string) => {
+  /** 직전 요청에서 반영한 파일 변경을 되돌리고, 모델에도 다음 질문 때 알린다. */
+  const undoLastChange = async () => {
+    const edits = undoStackRef.current.pop();
+    if (!edits) {
+      showNotice("되돌릴 파일 변경이 없습니다.");
+      return;
+    }
+    const results = await revertEdits(edits);
+    const lines = results.map((result) => {
+      switch (result.outcome) {
+        case "restored":
+          return `  ✔ ${result.path} 변경 전 내용으로 복원`;
+        case "deleted":
+          return `  ✔ ${result.path} 삭제 (새로 만든 파일)`;
+        default:
+          return `  ✘ ${result.path} 건너뜀: ${result.detail}`;
+      }
+    });
+    const reverted = results.filter((r) => r.outcome === "restored" || r.outcome === "deleted");
+    const remaining = undoStackRef.current.length;
+    showNotice(
+      [
+        reverted.length > 0 ? "직전 요청의 파일 변경을 되돌렸습니다." : "되돌리지 못했습니다.",
+        ...lines,
+        ...(remaining > 0
+          ? [`/undo를 다시 입력하면 그 이전 요청(${remaining}개 남음)도 되돌립니다.`]
+          : []),
+      ].join("\n"),
+    );
+    if (reverted.length > 0) {
+      modelNotesRef.current.push(
+        `[codiq 알림] 사용자가 /undo로 직전 요청에서 codiq가 바꾼 파일을 되돌렸습니다: ${reverted
+          .map((r) => `${r.path}(${r.outcome === "deleted" ? "삭제됨" : "변경 전 내용으로 복원"})`)
+          .join(", ")}. 이 파일들을 다시 다룰 때는 먼저 다시 읽으세요.`,
+      );
+    }
+  };
+
+  /** 이번 세션에서 바꾼 파일을 처음 상태와 비교해 보여준다. */
+  const showSessionDiff = async () => {
+    const diffs = await diffSession(sessionEditsRef.current);
+    if (diffs.length === 0) {
+      showNotice(
+        sessionEditsRef.current.length > 0
+          ? "codiq가 바꾼 파일이 모두 처음 상태와 같습니다."
+          : "이번 세션에서 codiq가 바꾼 파일이 없습니다.",
+      );
+      return;
+    }
+    const titles = { created: "새 파일", modified: "수정됨", deleted: "삭제됨" } as const;
+    for (const item of diffs) {
+      appendStatic({
+        kind: "diff",
+        title: titles[item.status],
+        path: item.path,
+        diff: item.diff,
+        color: "cyan",
+      });
+    }
+    const added = diffs.reduce((sum, item) => sum + item.diff.added, 0);
+    const removed = diffs.reduce((sum, item) => sum + item.diff.removed, 0);
+    showNotice(
+      `이번 세션에서 바꾼 파일 ${diffs.length}개, +${added} -${removed}. codiq가 처음 바꾸기 전 내용과 지금 내용을 비교했습니다.`,
+    );
+  };
+
+  /** /model [이름] [--save]. --save면 다음 실행부터도 쓰도록 설정에 저장한다. */
+  const changeModel = async (args: string) => {
+    const words = args.split(/\s+/).filter(Boolean);
+    const save = words.includes("--save");
+    const name = words.filter((word) => word !== "--save").join(" ") || (save ? model : "");
     const host = new URL(resolveEndpoint(options.baseUrl).url).host;
     if (!name) {
       const list = models.length > 0 ? `\n사용 가능한 모델: ${models.join(", ")}` : "";
-      showNotice(`현재 모델: ${model} @ ${host}${list}\n바꾸려면 /model <모델 이름>을 입력하세요.`);
+      showNotice(
+        `현재 모델: ${model} @ ${host}${list}\n바꾸려면 /model <모델 이름>, 기본값으로 저장하려면 뒤에 --save를 붙이세요.`,
+      );
       return;
     }
+
+    const lines: string[] = [];
     if (name === model) {
-      showNotice(`이미 ${model} 모델을 사용 중입니다.`);
-      return;
+      lines.push(`${model} 모델을 사용 중입니다.`);
+    } else {
+      setModel(name);
+      setUsage(null);
+      lines.push(`모델을 ${name}(으)로 바꿨습니다.`);
+      if (models.length > 0 && !models.includes(name)) {
+        lines.push(
+          "서버의 모델 목록에 없는 이름입니다. 요청이 실패하면 /model로 목록을 확인하세요.",
+        );
+      }
     }
-    const unknown = models.length > 0 && !models.includes(name);
-    setModel(name);
-    setUsage(null);
-    showNotice(
-      `모델을 ${name}(으)로 바꿨습니다. 이번 실행에만 적용되며, 계속 쓰려면 \`codiq config --model ${name}\`으로 저장하세요.${
-        unknown
-          ? `\n서버의 모델 목록에 없는 이름입니다. 요청이 실패하면 /model로 목록을 확인하세요.`
-          : ""
-      }`,
-    );
+    if (save) {
+      try {
+        await updateConfig({ model: name });
+        lines.push("다음 실행부터도 이 모델을 쓰도록 저장했습니다.");
+      } catch (error) {
+        lines.push(
+          `설정을 저장하지 못했습니다: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    } else if (name !== model) {
+      lines.push(`이번 실행에만 적용됩니다. 계속 쓰려면 /model ${name} --save를 입력하세요.`);
+    }
+    showNotice(lines.join("\n"));
   };
 
   /** 남은 답변을 모두 출력하고, 마지막 문구(파일 목록, 오류 등)를 덧붙여 답변을 마친다. */
@@ -460,12 +597,22 @@ export function App({ apiKey, options }: AppProps) {
     setMessageCount((count) => count + 1);
 
     const changes: FileChange[] = [];
+    const edits: AppliedEdit[] = [];
+    reasoningRef.current = "";
+    setReasoningTail("");
+    answeringRef.current = false;
+    setIsAnswering(false);
+    requestStartRef.current = Date.now();
+    setNow(Date.now());
+    // /undo 같은 알림은 화면에는 보이지 않고 이번 질문과 함께 모델에만 전달한다.
+    const notes = modelNotesRef.current.splice(0);
+    const modelPrompt = notes.length > 0 ? `${notes.join("\n")}\n\n${prompt}` : prompt;
     const controller = new AbortController();
     abortRef.current = controller;
 
     try {
       const { answer, history: nextHistory } = await runAgent(
-        prompt,
+        modelPrompt,
         {
           apiKey,
           model,
@@ -473,9 +620,20 @@ export function App({ apiKey, options }: AppProps) {
           system: options.system,
           contextSize: options.contextSize,
           signal: controller.signal,
-          onStatus: setStatus,
-          onFileChange: (change) => {
+          onStatus: (next) => {
+            // 새 단계를 시작하거나 도구를 쓰면 다시 생각하는 중으로 보여준다.
+            answeringRef.current = false;
+            setIsAnswering(false);
+            setStatus(next);
+          },
+          onFileChange: (change, edit) => {
             changes.push(change);
+            edits.push(edit);
+            sessionEditsRef.current.push(edit);
+          },
+          onReasoning: (text) => {
+            reasoningRef.current += text;
+            scheduleFlush();
           },
           onCommandResult: (result) => {
             appendStatic({ kind: "commandResult", result });
@@ -483,6 +641,9 @@ export function App({ apiKey, options }: AppProps) {
           onUsage: setUsage,
           onApprove: requestApproval,
           onToken: (token) => {
+            // 답을 쓰기 시작하면 지난 생각은 보여주지 않는다.
+            reasoningRef.current = "";
+            answeringRef.current = true;
             streamedRef.current += token;
             scheduleFlush();
           },
@@ -506,7 +667,7 @@ export function App({ apiKey, options }: AppProps) {
         finishReply(`_(중단됨)_${formatChanges(changes)}`);
         setHistory([
           ...historyRef.current,
-          { role: "user", content: prompt },
+          { role: "user", content: modelPrompt },
           { role: "assistant", content: partial ? `${partial}\n\n${note}` : note },
         ]);
         setStatus("Stopped");
@@ -516,6 +677,10 @@ export function App({ apiKey, options }: AppProps) {
         setStatus("Error");
       }
     } finally {
+      // 중단하거나 실패해도 이미 반영한 변경은 되돌릴 수 있게 남긴다.
+      if (edits.length > 0) undoStackRef.current.push(edits);
+      reasoningRef.current = "";
+      setReasoningTail("");
       cancelFlush();
       approvalRef.current = null;
       setApproval(null);
@@ -527,13 +692,13 @@ export function App({ apiKey, options }: AppProps) {
   const pending = describePending(pendingText, splitRef.current);
   const pendingSource =
     "tableRows" in pending ? `_(표를 받는 중... ${pending.tableRows}행)_` : pending.markdown;
-  const pendingLines = isStreaming
-    ? replyLines(
-        pendingSource || (hasRepliedRef.current ? "" : "..."),
-        contentWidth,
-        !hasRepliedRef.current,
-      )
-    : [];
+  const pendingLines =
+    isStreaming && pendingSource
+      ? replyLines(pendingSource, contentWidth, !hasRepliedRef.current)
+      : [];
+  // 답을 쓰는 중이 아니면 생각하고 있다는 표시와 경과 시간, 최근 생각 한 줄을 보여준다.
+  const showThinking = isStreaming && !isAnswering && !pendingSource && !approval;
+  const elapsedSeconds = Math.max(Math.floor((now - requestStartRef.current) / 1000), 0);
   // 다시 그리는 부분이 화면 높이를 넘으면 위쪽이 지워지지 않으므로, 아주 긴 줄은 마지막 부분만 보여준다.
   // Ink는 높이가 화면 이상이면 화면 전체를 지우고 다시 쓰므로(출력 끝의 줄바꿈 포함) 여유를 둔다.
   // 입력창 3줄, 상태 표시 2줄, 생략 안내 1줄, 줄바꿈과 여유 3줄을 뺀다.
@@ -546,16 +711,30 @@ export function App({ apiKey, options }: AppProps) {
     <Box flexDirection="column">
       {/* 끝난 내용은 한 번만 출력한다. 매번 다시 그리면 화면 높이를 넘었을 때 위쪽이 중복으로 쌓인다. */}
       <Static key={staticKey} items={staticItems}>
-        {(item) => <StaticBlock key={item.id} item={item} width={contentWidth} />}
+        {(item, index) => (
+          <StaticBlock
+            key={item.id}
+            item={item}
+            previous={staticItems[index - 1]?.kind}
+            width={contentWidth}
+          />
+        )}
       </Static>
 
-      {isEmpty ? <Text color="green">Codiq: 질문을 입력하세요.</Text> : null}
+      {isEmpty ? <Text color="green">{ASSISTANT_LABEL}질문을 입력하세요.</Text> : null}
       {hiddenPendingLines > 0 ? (
         <Text dimColor>... 위 {hiddenPendingLines}줄은 줄이 끝나면 함께 표시됩니다.</Text>
       ) : null}
       {visiblePendingLines.map((line, index) => (
         <DisplayRow key={index} line={line} />
       ))}
+      {showThinking ? (
+        <Text dimColor wrap="truncate-end">
+          <Text color="magenta">✻ </Text>
+          생각 중 {formatElapsed(elapsedSeconds)}
+          {reasoningTail ? ` · ${reasoningTail}` : ""}
+        </Text>
+      ) : null}
       {approval ? (
         <Text bold color="yellow">
           {approval.request.type === "command"
@@ -614,7 +793,16 @@ export function App({ apiKey, options }: AppProps) {
   );
 }
 
-function StaticBlock({ item, width }: { item: StaticItem; width: number }) {
+function StaticBlock({
+  item,
+  previous,
+  width,
+}: {
+  item: StaticItem;
+  /** 바로 앞 항목의 종류. 질문 앞 빈 줄이 겹치지 않게 한다. */
+  previous?: StaticContent["kind"];
+  width: number;
+}) {
   switch (item.kind) {
     case "header":
       return (
@@ -639,9 +827,23 @@ function StaticBlock({ item, width }: { item: StaticItem; width: number }) {
         </Box>
       );
     case "user":
-      return <Lines lines={userLines(item.text, width)} />;
+      // 질문 앞뒤에 빈 줄을 두어 대화를 구분한다. 로고 바로 뒤에는 이미 빈 줄이 있다.
+      return (
+        <Box
+          flexDirection="column"
+          marginTop={previous && BLANK_AFTER.has(previous) ? 0 : 1}
+          marginBottom={1}
+        >
+          <Lines lines={userLines(item.text, width)} />
+        </Box>
+      );
     case "reply":
-      return <Lines lines={replyLines(item.text, width, item.isFirst)} />;
+      // 명령 결과나 승인 결과 바로 뒤에 이어지는 답변은 한 줄 띄워 구분한다.
+      return (
+        <Box flexDirection="column" marginTop={previous && BLOCK_KINDS.has(previous) ? 1 : 0}>
+          <Lines lines={replyLines(item.text, width, item.isFirst)} />
+        </Box>
+      );
     case "notice":
       return (
         <Box marginBottom={1}>
@@ -649,7 +851,15 @@ function StaticBlock({ item, width }: { item: StaticItem; width: number }) {
         </Box>
       );
     case "diff":
-      return <DiffBlock request={item.request} width={width} />;
+      return (
+        <DiffBlock
+          title={item.title}
+          path={item.path}
+          diff={item.diff}
+          color={item.color}
+          width={width}
+        />
+      );
     case "command":
       return <CommandBlock command={item.command} width={width} />;
     case "commandResult":
@@ -680,6 +890,16 @@ function UsageLabel({ usage }: { usage: ContextUsage }) {
   return ratio >= 0.8 ? <Text color="yellow">{text}</Text> : <Text>{text}</Text>;
 }
 
+/** 생각 내용의 마지막 줄. 한 줄로 보여주므로 공백을 줄인다. */
+function lastLine(text: string): string {
+  const lines = text.split("\n").map((line) => line.replace(/\s+/g, " ").trim());
+  return lines.filter(Boolean).at(-1) ?? "";
+}
+
+function formatElapsed(seconds: number): string {
+  return seconds < 60 ? `${seconds}초` : `${Math.floor(seconds / 60)}분 ${seconds % 60}초`;
+}
+
 function formatTokens(tokens: number): string {
   // 컨텍스트 크기는 보통 2의 거듭제곱(32768 = 32K)이므로 1024 단위로 표시한다.
   if (tokens < 1024) return String(tokens);
@@ -691,34 +911,52 @@ const DIFF_STYLES: Record<DiffLine["kind"], { mark: string; color?: string }> = 
   add: { mark: "+", color: "green" },
   remove: { mark: "-", color: "red" },
   context: { mark: " " },
+  gap: { mark: "⋯" },
 };
 
-/** 승인을 요청한 파일 변경. 대화 기록으로 남도록 한 번만 출력한다. */
-function DiffBlock({ request, width }: { request: FileChangeRequest; width: number }) {
-  const { diff } = request;
+/** 파일 변경 내용(승인 요청, /diff). 대화 기록으로 남도록 한 번만 출력한다. */
+function DiffBlock({
+  title,
+  path,
+  diff,
+  color,
+  width,
+}: {
+  title: string;
+  path: string;
+  diff: FileDiff;
+  color: string;
+  width: number;
+}) {
   const shown = diff.lines.slice(0, MAX_DIFF_LINES);
   const hidden = diff.lines.length - shown.length;
   const numberWidth = String(Math.max(...diff.lines.map((line) => line.line), 1)).length;
-  const action = request.type === "create" ? "새 파일" : "파일 수정";
 
   return (
     <Box
       flexDirection="column"
       borderStyle="round"
-      borderColor="yellow"
+      borderColor={color}
       paddingX={1}
       marginLeft={ASSISTANT_LABEL.length}
       width={Math.max(width - ASSISTANT_LABEL.length, 20)}
     >
       <Text>
-        <Text bold color="yellow">
-          {action}: {request.path}
+        <Text bold color={color}>
+          {title}: {path}
         </Text>
         <Text color="green"> +{diff.added}</Text>
         <Text color="red"> -{diff.removed}</Text>
       </Text>
       {shown.map((line, index) => {
         const style = DIFF_STYLES[line.kind];
+        if (line.kind === "gap") {
+          return (
+            <Text key={index} dimColor>
+              {" ".repeat(numberWidth)} {style.mark}
+            </Text>
+          );
+        }
         return (
           <Text
             key={index}
@@ -791,7 +1029,8 @@ function buildHelpText(): string {
     "  Esc 답변 중단, Ctrl+C 두 번 종료",
     "  승인할 때 y 적용, n 거부, a 이번 요청의 같은 종류는 모두 적용",
     "",
-    `지침: ./${INSTRUCTIONS_FILE}, ~/.codiq/${INSTRUCTIONS_FILE} (/init으로 만들 수 있습니다)`,
+    `지침: ~/.codiq/${INSTRUCTIONS_FILE}, 프로젝트(git 최상위부터 현재 폴더까지)의 ${INSTRUCTIONS_FILE}`,
+    "  /init으로 현재 폴더에 만들 수 있습니다",
   ].join("\n");
 }
 
@@ -861,8 +1100,11 @@ function formatChanges(changes: FileChange[]): string {
 }
 
 function DisplayRow({ line }: { line: DisplayLine }) {
+  const used =
+    textWidth(line.prefix) + line.spans.reduce((sum, span) => sum + textWidth(span.text), 0);
+  const padding = line.background ? " ".repeat(Math.max(line.background.width - used, 0)) : "";
   return (
-    <Text>
+    <Text backgroundColor={line.background?.color}>
       <Text color={getRoleColor(line.role)}>{line.prefix}</Text>
       {line.spans.map((span, index) => (
         <Text
@@ -877,11 +1119,12 @@ function DisplayRow({ line }: { line: DisplayLine }) {
           {span.text}
         </Text>
       ))}
+      {padding}
     </Text>
   );
 }
 
-/** 답변은 마크다운으로 그린다. 이어지는 부분은 "Codiq:" 대신 같은 폭만큼 들여쓴다. */
+/** 답변은 마크다운으로 그린다. 이어지는 부분은 "●" 대신 같은 폭만큼 들여쓴다. */
 function replyLines(text: string, width: number, isFirst: boolean): DisplayLine[] {
   const indent = " ".repeat(ASSISTANT_LABEL.length);
   const rows = renderMarkdown(text, Math.max(width - textWidth(ASSISTANT_LABEL), 8));
@@ -892,32 +1135,21 @@ function replyLines(text: string, width: number, isFirst: boolean): DisplayLine[
   }));
 }
 
-/** 사용자 입력은 서식 없이 그대로 보여준다. */
+/** 사용자 입력은 서식 없이, 회색 배경에 흰 글씨로 보여준다. */
 function userLines(text: string, width: number): DisplayLine[] {
-  const label = `${getRoleLabel("user")}: `;
-  const rows = renderPlain(text, Math.max(width - textWidth(label), 8));
+  const rows = renderPlain(text, Math.max(width - textWidth(USER_LABEL), 8));
   return rows.map((spans, index) => ({
     role: "user",
-    prefix: index === 0 ? label : " ".repeat(label.length),
-    spans,
+    prefix: index === 0 ? USER_LABEL : " ".repeat(USER_LABEL.length),
+    spans: spans.map((span) => ({ ...span, color: "whiteBright" })),
+    background: { color: USER_BACKGROUND, width },
   }));
-}
-
-function getRoleLabel(role: ChatRole): string {
-  switch (role) {
-    case "user":
-      return "You";
-    case "assistant":
-      return "Codiq";
-    default:
-      return "System";
-  }
 }
 
 function getRoleColor(role: ChatRole): string {
   switch (role) {
     case "user":
-      return "yellow";
+      return "whiteBright";
     case "assistant":
       return "green";
     default:

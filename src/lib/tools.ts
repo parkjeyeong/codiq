@@ -8,7 +8,14 @@ import {
   type CommandResult,
 } from "./command.js";
 import { buildDiff, type FileDiff } from "./diff.js";
-import { applyPlan, planCreate, planUpdate, type FilePlan } from "./file-operations.js";
+import type { AppliedEdit } from "./edits.js";
+import {
+  applyPlan,
+  planCreate,
+  planReplaceLines,
+  planUpdate,
+  type FilePlan,
+} from "./file-operations.js";
 import type { ToolDefinition } from "./llm.js";
 import { isSecretFile, resolveInsideRoot } from "./paths.js";
 import { buildProjectContext } from "./project-context.js";
@@ -40,7 +47,8 @@ export type ChangeRequest = FileChangeRequest | CommandRequest;
 export interface ToolContext {
   cwd: string;
   signal?: AbortSignal;
-  onFileChange?: (change: FileChange) => void;
+  /** 파일을 실제로 바꾼 뒤 호출한다. edit에는 되돌리는 데 필요한 변경 전후 내용이 들어 있다. */
+  onFileChange?: (change: FileChange, edit: AppliedEdit) => void;
   onCommandResult?: (result: CommandResult) => void;
   /**
    * false를 반환하면 반영하지 않는다. 없으면 파일 변경은 승인 없이 반영하지만,
@@ -71,7 +79,7 @@ export const TOOLS: ToolDefinition[] = [
   }),
   defineTool(
     "read_file",
-    `파일을 읽는다. 한 번에 최대 ${MAX_READ_LINES}줄까지 읽으며, 긴 파일은 start_line으로 이어서 읽는다.`,
+    `파일을 읽는다. 각 줄 앞에 "줄 번호<탭>"이 붙어 나오며, 줄 번호는 파일 내용이 아니다. 한 번에 최대 ${MAX_READ_LINES}줄까지 읽으며, 긴 파일은 start_line으로 이어서 읽는다.`,
     {
       path: required(PATH_DESCRIPTION),
       start_line: optional("읽기 시작할 줄 번호(1부터)", "integer"),
@@ -85,11 +93,26 @@ export const TOOLS: ToolDefinition[] = [
   ),
   defineTool(
     "update_file",
-    "기존 파일의 일부를 바꾼다. 사용자가 승인해야 반영된다. 먼저 read_file로 내용을 확인한다.",
+    "기존 파일의 일부를 바꾼다. 사용자가 승인해야 반영된다. 먼저 read_file로 내용을 확인한다. old_text를 찾지 못하면 replace_lines를 쓴다.",
     {
       path: required(PATH_DESCRIPTION),
-      old_text: required("파일에 정확히 한 번 나오는 기존 텍스트"),
+      old_text: required("파일에 정확히 한 번 나오는 기존 텍스트. 줄 번호는 넣지 않는다"),
       new_text: required("바꿀 텍스트"),
+    },
+  ),
+  defineTool(
+    "replace_lines",
+    "기존 파일의 start_line부터 end_line까지(둘 다 포함)를 new_text로 바꾼다. 줄 번호는 방금 read_file로 읽은 결과를 기준으로 한다. 같은 파일을 고친 뒤에는 줄 번호가 바뀌므로 다시 읽고 쓴다. 사용자가 승인해야 반영된다.",
+    {
+      path: required(PATH_DESCRIPTION),
+      start_line: { description: "바꿀 첫 줄 번호(1부터)", type: "integer", required: true },
+      end_line: {
+        description:
+          "바꿀 마지막 줄 번호. start_line - 1이면 아무 줄도 지우지 않고 start_line 앞에 끼워 넣는다",
+        type: "integer",
+        required: true,
+      },
+      new_text: required("넣을 텍스트. 줄 번호는 넣지 않는다. 비우면 해당 줄들을 지운다"),
     },
   ),
   defineTool(
@@ -154,6 +177,21 @@ async function runTool(call: ToolCall, context: ToolContext): Promise<string> {
       );
       return await applyWithApproval(plan, context);
     }
+    case "replace_lines": {
+      const start = getInteger(call, "start_line");
+      const end = getInteger(call, "end_line");
+      if (start === undefined || end === undefined) {
+        throw new Error("replace_lines에는 start_line과 end_line이 필요합니다.");
+      }
+      const plan = await planReplaceLines(
+        cwd,
+        getPath(call),
+        start,
+        end,
+        getText(call, "new_text"),
+      );
+      return await applyWithApproval(plan, context);
+    }
     case "run_command":
       return await runCommandWithApproval(
         getText(call, "command").trim(),
@@ -182,8 +220,13 @@ async function applyWithApproval(plan: FilePlan, context: ToolContext): Promise<
     }
   }
 
-  await applyPlan(context.cwd, plan, context.signal);
-  context.onFileChange?.(change);
+  const absolutePath = await applyPlan(context.cwd, plan, context.signal);
+  context.onFileChange?.(change, {
+    path: plan.path,
+    absolutePath,
+    before: plan.original,
+    after: plan.updated,
+  });
   return `${plan.path} 파일을 ${plan.type === "create" ? "생성" : "수정"}했습니다.`;
 }
 
@@ -248,6 +291,11 @@ async function readProjectFile(
     text = text.slice(0, MAX_READ_CHARS);
     end = start + text.split("\n").length - 1;
   }
+  // replace_lines에 쓸 수 있도록 줄 번호를 붙인다.
+  text = text
+    .split("\n")
+    .map((line, index) => `${start + index}\t${line}`)
+    .join("\n");
 
   const isWholeFile = start === 1 && end === lines.length;
   if (isWholeFile) return text;

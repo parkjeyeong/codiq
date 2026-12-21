@@ -13,11 +13,12 @@ import type { CommandResult } from "./command.js";
 import { resolveEndpoint } from "./endpoint.js";
 import { formatInstructions, INSTRUCTIONS_FILE, loadInstructions } from "./instructions.js";
 import { HttpError, streamChat, type ChatResult } from "./llm.js";
-import { buildLocalFallback } from "./local-fallback.js";
-import { executeTool, TOOLS, type ChangeRequest, type FileChange } from "./tools.js";
+import { executeTool, TOOLS, type ChangeRequest, type ToolContext } from "./tools.js";
 
 const MAX_AGENT_STEPS = 25;
 const MAX_EMPTY_RETRIES = 1;
+const EMPTY_ANSWER =
+  "모델이 빈 응답을 보냈습니다. 다시 시도하거나, 질문을 바꿔 보세요. 계속되면 /model로 다른 모델을 써 보세요.";
 /** 비운 내용을 다시 요청한 횟수가 이만큼이면 더 읽지 않고 답하게 한다. */
 const MAX_BLOCKED_REREADS = 2;
 const FINAL_ANSWER_NOTE =
@@ -28,7 +29,7 @@ const CONTEXT_FULL_NOTE =
 const AGENT_PROMPT = [
   "프로젝트에 대한 질문은 추측하지 말고 도구로 파일을 확인한 뒤 답하세요.",
   "파일 위치를 모르면 list_files로 이름을, search_code로 내용을 먼저 찾으세요.",
-  "파일을 만들거나 고쳐 달라는 요청은 설명만 하지 말고 create_file, update_file 도구로 직접 반영하세요. 변경은 사용자가 승인해야 반영됩니다.",
+  "파일을 만들거나 고쳐 달라는 요청은 설명만 하지 말고 create_file, update_file, replace_lines 도구로 직접 반영하세요. update_file이 old_text를 찾지 못하면 같은 시도를 반복하지 말고 파일을 다시 읽은 뒤 replace_lines로 줄 번호를 지정해 바꾸세요. 변경은 사용자가 승인해야 반영됩니다.",
   "사용자가 기존 파일이나 화면을 고쳐 달라고 하면 새 파일을 만들지 말고 기존 파일을 읽은 뒤 수정하세요.",
   "사용자가 변경을 거부하면 같은 변경을 반복하지 말고 원하는 방향을 물어보세요.",
   "같은 파일을 반복해서 읽지 말고, 도구 결과로 확인되지 않은 변경을 완료했다고 말하지 마세요.",
@@ -49,7 +50,8 @@ export interface AgentOptions {
   signal?: AbortSignal;
   onStatus?: (status: string) => void;
   onToken?: (token: string) => void;
-  onFileChange?: (change: FileChange) => void;
+  onReasoning?: (text: string) => void;
+  onFileChange?: ToolContext["onFileChange"];
   onCommandResult?: (result: CommandResult) => void;
   onUsage?: (usage: ContextUsage) => void;
   /** 없으면 파일 변경은 승인 없이 반영하고, 명령은 실행하지 않는다. */
@@ -124,7 +126,7 @@ export async function runAgent(
     if (result.toolCalls.length === 0 || isFinal) {
       if (result.content.trim()) return finish(result.content);
       if (isFinal) break;
-      return finish(await buildLocalFallback(userInput, cwd));
+      return finish(EMPTY_ANSWER);
     }
 
     // 도구를 부르기 전에 한 말은 진행 메시지이므로 다음 내용과 줄을 나눈다.
@@ -256,7 +258,7 @@ function buildIdentity(options: AgentOptions, limit: number): string {
     `codiq는 앱이고, 답변은 연결된 LLM이 생성합니다. 지금 연결: 모델 ${options.model}, 서버 ${server}, 컨텍스트 ${limit.toLocaleString("en-US")}토큰.`,
     "할 수 있는 일: 프로젝트 구조 파악, 파일 이름·코드 내용 검색, 파일 읽기와 코드 설명, 버그 원인 분석, 파일 생성·수정과 빌드·테스트 같은 명령 실행(내용을 보여주고 승인을 받은 뒤 반영), 켜 둔 동안 이전 질문과 읽은 파일 기억.",
     "할 수 없는 일: 인터넷 검색, 작업 폴더 밖의 파일 접근, .env 같은 비밀 파일 읽기, 종료 후 대화 기억, 입력이 필요한 대화형 명령 실행.",
-    `사용법: Enter 전송, Shift+Enter 줄바꿈(터미널이 지원하지 않으면 Ctrl+J), ↑↓ 이전 입력 불러오기, Esc 답변 중단, Ctrl+C 두 번 종료. 입력창에 /를 치면 명령 목록이 나옵니다: /clear 대화 초기화, /model 모델 확인·변경, /init 프로젝트를 분석해 ${INSTRUCTIONS_FILE} 생성, /help 사용법, /exit 종료. 승인은 y 적용, n 거부, a 이번 요청의 같은 종류(파일 변경 또는 명령)는 모두 적용. 프로젝트 폴더의 ${INSTRUCTIONS_FILE}(모든 프로젝트 공통은 ~/.codiq/${INSTRUCTIONS_FILE})에 지침을 적어 두면 매 질문에 적용됩니다. 서버와 모델은 \`codiq setup\`이나 \`codiq config\`로 바꿉니다.`,
+    `사용법: Enter 전송, Shift+Enter 줄바꿈(터미널이 지원하지 않으면 Ctrl+J), ↑↓ 이전 입력 불러오기, Esc 답변 중단, Ctrl+C 두 번 종료. 입력창에 /를 치면 명령 목록이 나옵니다: /clear 대화 초기화, /model 모델 확인·변경(--save를 붙이면 저장), /undo 직전 요청의 파일 변경 되돌리기, /diff 이번 세션에서 바꾼 파일 보기, /init 프로젝트를 분석해 ${INSTRUCTIONS_FILE} 생성, /help 사용법, /exit 종료. 승인은 y 적용, n 거부, a 이번 요청의 같은 종류(파일 변경 또는 명령)는 모두 적용. 프로젝트 폴더의 ${INSTRUCTIONS_FILE}(모든 프로젝트 공통은 ~/.codiq/${INSTRUCTIONS_FILE})에 지침을 적어 두면 매 질문에 적용됩니다. 서버와 모델은 \`codiq setup\`이나 \`codiq config\`로 바꿉니다.`,
     "사용자가 당신이 누구인지, 무엇을 할 수 있는지, 어떤 모델이나 설정을 쓰는지 물으면 도구를 쓰지 말고 이 정보로 친근하게 소개하세요. 내부 도구 이름 대신 쉬운 말로 설명하세요.",
     "자신을 ChatGPT나 다른 제품이라고 소개하지 마세요. 모델을 만든 곳을 물으면 확실히 아는 경우에만 답하세요.",
   ].join("\n");
@@ -268,7 +270,7 @@ async function requestStep(
   limit: number,
   disableTools: boolean,
 ): Promise<ChatResult> {
-  const { apiKey, baseUrl, model, signal, onToken, onStatus } = options;
+  const { apiKey, baseUrl, model, signal, onToken, onReasoning, onStatus } = options;
 
   for (let attempt = 0; ; attempt += 1) {
     let result: ChatResult;
@@ -283,6 +285,7 @@ async function requestStep(
         numCtx: limit,
         signal,
         onToken,
+        onReasoning,
       });
     } catch (error) {
       signal?.throwIfAborted();

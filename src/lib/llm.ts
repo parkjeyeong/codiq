@@ -20,6 +20,8 @@ export interface ChatRequest {
   numCtx?: number;
   signal?: AbortSignal;
   onToken?: (token: string) => void;
+  /** 추론 모델이 답하기 전에 생각하는 내용 */
+  onReasoning?: (text: string) => void;
 }
 
 export interface ChatResult {
@@ -77,7 +79,10 @@ export async function streamChat(request: ChatRequest): Promise<ChatResult> {
     if (!message) continue;
 
     const thought = message.thinking ?? message.reasoning_content ?? message.reasoning;
-    if (typeof thought === "string") reasoning += thought;
+    if (typeof thought === "string" && thought) {
+      reasoning += thought;
+      request.onReasoning?.(thought);
+    }
     if (typeof message.content === "string" && message.content) {
       content += message.content;
       request.onToken?.(message.content);

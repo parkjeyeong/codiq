@@ -241,59 +241,138 @@ function splitRow(line: string): string[] {
   return cells;
 }
 
+/** 줄을 바꿔 넣는 칸이 이보다 좁아져야 표가 들어가면, 표 대신 목록으로 보여준다. */
+const MIN_WRAPPED_WIDTH = 16;
+
 function renderTable(lines: string[], width: number): Row[] {
   const aligns: Align[] = splitRow(lines[1]).map((cell) =>
     cell.startsWith(":") && cell.endsWith(":") ? "center" : cell.endsWith(":") ? "right" : "left",
   );
+  // 칸 안의 <br>은 줄바꿈으로, 칸 첫머리의 "* "나 "- "는 글머리 기호로 보여준다.
   const toCells = (line: string) =>
-    splitRow(line).map((cell) => parseInline(cell.replace(/<br\s*\/?>/gi, " ")));
+    splitRow(line).map((cell) =>
+      parseInline(
+        cell
+          .replace(/<br\s*\/?>/gi, "\n")
+          .split("\n")
+          .map((part) => part.trim().replace(/^[*+-]\s+/, "• "))
+          .join("\n"),
+      ),
+    );
   const header = toCells(lines[0]).map((cell) => cell.map((span) => ({ ...span, bold: true })));
   const body = lines.slice(2).map(toCells);
   const columnCount = Math.max(header.length, ...body.map((row) => row.length));
-  const widths = Array.from({ length: columnCount }, (_, column) =>
-    Math.max(1, ...[header, ...body].map((row) => spansWidth(row[column] ?? []))),
+  const natural = Array.from({ length: columnCount }, (_, column) =>
+    Math.max(1, ...[header, ...body].map((row) => longestLine(row[column] ?? []))),
   );
 
-  const tableWidth = widths.reduce((sum, w) => sum + w, 0) + 3 * columnCount + 1;
-  if (tableWidth > width) return renderTableAsList(header, body, width);
+  const widths = fitColumns(natural, width - (3 * columnCount + 1));
+  if (!widths) return renderTableAsList(header, body, width);
+  // 칸 안에서 줄을 바꾼 행이 있으면 행 사이에 구분선을 넣어 어느 줄이 같은 행인지 보이게 한다.
+  // 첫 칸이 빈 행은 앞 행에 이어지는 내용이므로 구분선을 넣지 않는다.
+  const wrapped = widths.some((w, column) => w < natural[column]);
 
   const line = (left: string, middle: string, right: string): Row => [
     { text: `${left}${widths.map((w) => "─".repeat(w + 2)).join(middle)}${right}`, ...BORDER },
   ];
-  const row = (cells: Span[][]): Row => {
-    const result: Row = [{ text: "│", ...BORDER }];
-    widths.forEach((w, column) => {
-      const cell = cells[column] ?? [];
-      const space = w - spansWidth(cell);
-      const align = aligns[column] ?? "left";
-      const left = align === "right" ? space : align === "center" ? Math.floor(space / 2) : 0;
-      result.push({ text: ` ${" ".repeat(left)}` }, ...cell, {
-        text: `${" ".repeat(space - left)} `,
+  const row = (cells: Span[][]): Row[] => {
+    const cellLines = widths.map((w, column) => wrapCell(cells[column] ?? [], w));
+    const height = Math.max(...cellLines.map((rows) => rows.length));
+    return Array.from({ length: height }, (_, index) => {
+      const result: Row = [{ text: "│", ...BORDER }];
+      widths.forEach((w, column) => {
+        const content = cellLines[column][index] ?? [];
+        const space = w - spansWidth(content);
+        const align = aligns[column] ?? "left";
+        const left = align === "right" ? space : align === "center" ? Math.floor(space / 2) : 0;
+        result.push({ text: ` ${" ".repeat(left)}` }, ...content, {
+          text: `${" ".repeat(space - left)} `,
+        });
+        result.push({ text: "│", ...BORDER });
       });
-      result.push({ text: "│", ...BORDER });
+      return result;
     });
-    return result;
   };
 
+  const separator = line("├", "┼", "┤");
   return [
     line("┌", "┬", "┐"),
-    row(header),
-    line("├", "┼", "┤"),
-    ...body.map(row),
+    ...row(header),
+    separator,
+    ...body.flatMap((cells, index) =>
+      wrapped && index > 0 && spansWidth(cells[0] ?? []) > 0
+        ? [separator, ...row(cells)]
+        : row(cells),
+    ),
     line("└", "┴", "┘"),
   ];
 }
 
-/** 표가 화면보다 넓으면 행마다 "열 이름: 값" 목록으로 보여준다. */
+/**
+ * 칸 너비를 정한다. 좁은 칸은 내용만큼 주고, 남은 폭을 넓은 칸끼리 나눈다.
+ * 어떤 칸이 MIN_WRAPPED_WIDTH보다 좁아져야 하면 null을 돌려준다.
+ */
+function fitColumns(natural: number[], available: number): number[] | null {
+  if (natural.reduce((sum, w) => sum + w, 0) <= available) return natural;
+  const widths = [...natural];
+  let remaining = available;
+  let left = natural.length;
+  const order = natural.map((w, column) => ({ w, column })).sort((a, b) => a.w - b.w);
+  for (const { w, column } of order) {
+    const share = Math.floor(remaining / left);
+    widths[column] = Math.min(w, share);
+    if (widths[column] < Math.min(w, MIN_WRAPPED_WIDTH)) return null;
+    remaining -= widths[column];
+    left -= 1;
+  }
+  return widths;
+}
+
+/** 칸 안의 줄마다 나누어 감싼다. 글머리 기호 줄이 넘어가면 기호 뒤에 맞춰 들여쓴다. */
+function wrapCell(spans: Span[], width: number): Row[] {
+  const parts: Span[][] = [[]];
+  for (const span of spans) {
+    span.text.split("\n").forEach((text, index) => {
+      if (index > 0) parts.push([]);
+      if (text) parts[parts.length - 1].push({ ...span, text });
+    });
+  }
+  return parts.flatMap((part) =>
+    wrap(part, width, part[0]?.text.startsWith("• ") ? { continuation: "  " } : {}),
+  );
+}
+
+/** 칸 안에 줄바꿈이 있으면 가장 긴 줄의 폭 */
+function longestLine(spans: Span[]): number {
+  let longest = 0;
+  let current = 0;
+  for (const span of spans) {
+    const parts = span.text.split("\n");
+    parts.forEach((part, index) => {
+      if (index > 0) current = 0;
+      current += textWidth(part);
+      longest = Math.max(longest, current);
+    });
+  }
+  return longest;
+}
+
+/**
+ * 표를 넣을 수 없을 만큼 화면이 좁으면 행마다 "열 이름: 값" 목록으로 보여준다.
+ * 빈 칸은 건너뛰고, 첫 칸이 빈 행은 앞 행에 이어지는 내용으로 본다.
+ */
 function renderTableAsList(header: Span[][], body: Span[][][], width: number): Row[] {
   const rows: Row[] = [];
   body.forEach((cells, rowIndex) => {
-    if (rowIndex > 0) rows.push([]);
+    const continues = rowIndex > 0 && spansWidth(cells[0] ?? []) === 0;
+    if (rowIndex > 0 && !continues) rows.push([]);
     cells.forEach((cell, column) => {
+      if (spansWidth(cell) === 0) return;
       const name = header[column] ?? [{ text: `${column + 1}`, bold: true }];
       const marker = column === 0 ? "• " : "  ";
+      const label = continues ? [] : [...name, { text: ": " }];
       rows.push(
-        ...wrap([...name, { text: ": " }, ...cell], width, {
+        ...wrap([...label, ...cell], width, {
           prefix: marker,
           continuation: "    ",
         }),

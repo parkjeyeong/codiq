@@ -84,8 +84,7 @@ program
     "컨텍스트 크기(토큰). 기본값: 저장된 설정 또는 자동 감지",
     parseTokenCount,
   )
-  .option("--stream", "스트리밍 출력", true)
-  .action(async (flags: Partial<CliOptions> & Pick<CliOptions, "system" | "stream">) => {
+  .action(async (flags: Partial<CliOptions> & Pick<CliOptions, "system">) => {
     let config = await readConfig();
     if (!flags.baseUrl && needsSetup(config)) {
       await runSetup();

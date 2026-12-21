@@ -37,7 +37,16 @@ export async function planUpdate(
   if (!oldText) throw new Error("old_text가 비어 있습니다.");
 
   const original = await readFile(await resolveInsideRoot(rootDir, filePath), "utf8");
-  const matches = original.split(oldText).length - 1;
+  let matches = original.split(oldText).length - 1;
+  // read_file 결과의 줄 번호까지 그대로 옮겨 적는 모델이 있어, 찾지 못하면 줄 번호를 빼고 다시 찾는다.
+  if (matches === 0) {
+    const stripped = stripLineNumbers(oldText);
+    if (stripped !== null && original.split(stripped).length - 1 > 0) {
+      oldText = stripped;
+      newText = stripLineNumbers(newText) ?? newText;
+      matches = original.split(oldText).length - 1;
+    }
+  }
   if (matches === 0) {
     throw new Error(
       `${filePath}에서 old_text를 찾지 못했습니다. read_file로 현재 내용을 확인하고 정확한 텍스트를 사용하세요.`,
@@ -54,12 +63,59 @@ export async function planUpdate(
   return { type: "update", path: filePath, original, updated };
 }
 
-/** 계획을 반영한다. 승인을 기다리는 동안 파일이 바뀌었으면 덮어쓰지 않는다. */
+/**
+ * start_line부터 end_line까지(둘 다 포함)를 newText로 바꾸는 계획. newText가 비어 있으면 그 줄들을 지운다.
+ * end_line이 start_line - 1이면 아무 줄도 지우지 않고 start_line 앞에 끼워 넣는다.
+ */
+export async function planReplaceLines(
+  rootDir: string,
+  filePath: string,
+  startLine: number,
+  endLine: number,
+  newText: string,
+): Promise<FilePlan> {
+  const original = await readFile(await resolveInsideRoot(rootDir, filePath), "utf8");
+  const eol = original.includes("\r\n") ? "\r\n" : "\n";
+  const endsWithNewline = original.endsWith("\n");
+  const lines = original ? original.split(/\r?\n/) : [];
+  if (endsWithNewline) lines.pop();
+
+  if (startLine < 1 || startLine > lines.length + 1) {
+    throw new Error(
+      `${filePath}은(는) ${lines.length}줄입니다. start_line은 1~${lines.length + 1}이어야 합니다.`,
+    );
+  }
+  if (endLine < startLine - 1 || endLine > lines.length) {
+    throw new Error(
+      `end_line은 ${startLine - 1}~${lines.length} 사이여야 합니다. (start_line - 1이면 start_line 앞에 끼워 넣습니다)`,
+    );
+  }
+
+  const text = stripLineNumbers(newText) ?? newText;
+  const inserted = text === "" ? [] : text.replace(/\r?\n$/, "").split(/\r?\n/);
+  const result = [...lines.slice(0, startLine - 1), ...inserted, ...lines.slice(endLine)];
+  // 원래 파일의 줄바꿈 방식과 마지막 줄바꿈 여부를 유지한다. 빈 파일에 쓰면 마지막 줄바꿈을 붙인다.
+  const trailing = result.length > 0 && (endsWithNewline || !original) ? eol : "";
+  const updated = result.join(eol) + trailing;
+  return { type: "update", path: filePath, original, updated };
+}
+
+/**
+ * 모든 줄이 read_file이 붙인 줄 번호("12\t")로 시작하면 줄 번호를 뺀 텍스트를, 아니면 null을 돌려준다.
+ */
+export function stripLineNumbers(text: string): string | null {
+  const lines = text.split("\n");
+  const numbered = lines.filter((line) => line !== "");
+  if (numbered.length === 0 || !numbered.every((line) => /^\s*\d+\t/.test(line))) return null;
+  return lines.map((line) => line.replace(/^\s*\d+\t/, "")).join("\n");
+}
+
+/** 계획을 반영하고 실제로 쓴 파일의 절대 경로를 돌려준다. 승인을 기다리는 동안 파일이 바뀌었으면 덮어쓰지 않는다. */
 export async function applyPlan(
   rootDir: string,
   plan: FilePlan,
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<string> {
   signal?.throwIfAborted();
   // 승인을 기다리는 동안 경로가 링크로 바뀌었을 수 있으므로 다시 확인한다.
   const targetPath = await resolveInsideRoot(rootDir, plan.path);
@@ -72,7 +128,7 @@ export async function applyPlan(
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       throw new Error(`${plan.path} 파일이 그 사이에 생성되었습니다. 다시 확인하세요.`);
     }
-    return;
+    return targetPath;
   }
 
   const current = await readFile(targetPath, "utf8");
@@ -80,6 +136,7 @@ export async function applyPlan(
     throw new Error(`${plan.path} 파일이 그 사이에 바뀌었습니다. 다시 읽은 뒤 수정하세요.`);
   }
   await writeFile(targetPath, plan.updated, "utf8");
+  return targetPath;
 }
 
 async function readIfExists(filePath: string): Promise<string | null> {

@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { CONFIG_DIR } from "./config.js";
 
@@ -14,13 +14,20 @@ export interface InstructionSource {
 }
 
 /**
- * 사용자 지침을 읽는다. 모든 프로젝트에 적용할 ~/.codiq/CODIQ.md, 그다음 이 프로젝트의 ./CODIQ.md 순서다.
+ * 사용자 지침을 읽는다. 모든 프로젝트에 적용할 ~/.codiq/CODIQ.md를 먼저 넣고,
+ * git 저장소 안이면 저장소 최상위부터 실행한 폴더까지 각 폴더의 CODIQ.md를 차례로 넣는다.
+ * 하위 폴더의 지침이 뒤에 오므로 더 구체적인 지침이 우선한다.
  * 요청할 때마다 다시 읽으므로, 실행 중에 고쳐도 다음 질문부터 반영된다.
  */
 export async function loadInstructions(cwd: string): Promise<InstructionSource[]> {
+  const projectDirs = await findProjectDirs(path.resolve(cwd));
   const candidates = [
     { file: path.join(CONFIG_DIR, INSTRUCTIONS_FILE), label: `~/.codiq/${INSTRUCTIONS_FILE}` },
-    { file: path.join(cwd, INSTRUCTIONS_FILE), label: `./${INSTRUCTIONS_FILE}` },
+    ...projectDirs.map((dir) => {
+      const file = path.join(dir, INSTRUCTIONS_FILE);
+      const relative = path.relative(cwd, file);
+      return { file, label: relative.startsWith("..") ? relative : `./${relative}` };
+    }),
   ];
   const sources: InstructionSource[] = [];
   const seen = new Set<string>();
@@ -45,6 +52,28 @@ export async function loadInstructions(cwd: string): Promise<InstructionSource[]
     });
   }
   return sources;
+}
+
+/**
+ * 지침을 찾을 폴더 목록. git 저장소 안이면 저장소 최상위부터 cwd까지, 아니면 cwd만이다.
+ * 저장소가 아닌 곳에서 상위 폴더를 뒤지면 관계없는 지침이 섞일 수 있어 올라가지 않는다.
+ */
+async function findProjectDirs(cwd: string): Promise<string[]> {
+  const dirs: string[] = [];
+  for (let dir = cwd; ; dir = path.dirname(dir)) {
+    dirs.unshift(dir);
+    if (await exists(path.join(dir, ".git"))) return dirs;
+    if (path.dirname(dir) === dir) return [cwd];
+  }
+}
+
+async function exists(file: string): Promise<boolean> {
+  try {
+    await access(file);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** 시스템 프롬프트에 넣을 지침 부분. 지침이 없으면 빈 문자열. */

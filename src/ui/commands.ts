@@ -8,7 +8,13 @@ export interface SlashCommand {
 
 export const SLASH_COMMANDS: SlashCommand[] = [
   { name: "clear", description: "대화 내용을 지우고 새로 시작합니다" },
-  { name: "model", description: "모델을 확인하거나 이번 실행에서 바꿉니다", argument: "[모델]" },
+  {
+    name: "model",
+    description: "모델을 확인하거나 바꿉니다. --save를 붙이면 기본값으로 저장합니다",
+    argument: "[모델] [--save]",
+  },
+  { name: "undo", description: "직전 요청에서 codiq가 바꾼 파일을 되돌립니다" },
+  { name: "diff", description: "이번 세션에서 codiq가 바꾼 파일의 변경 내용을 봅니다" },
   { name: "init", description: "프로젝트를 분석해 CODIQ.md 지침 파일을 만듭니다" },
   { name: "help", description: "사용법과 명령 목록을 봅니다" },
   { name: "exit", description: "codiq를 종료합니다" },
