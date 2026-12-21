@@ -48,7 +48,7 @@ const INPUT_PLACEHOLDER = "메시지를 입력하세요";
 /** 답변 첫 줄의 표시. 이어지는 줄과 답변 안의 블록은 같은 폭만큼 들여쓴다. */
 const ASSISTANT_LABEL = "● ";
 /** 사용자 입력 첫 줄의 표시. 입력창의 ">"와 맞춘다. */
-const USER_LABEL = "> ";
+const USER_LABEL = "❯ ";
 /** 질문 줄의 배경색 */
 const USER_BACKGROUND = "gray";
 /** 끝에 이미 빈 줄이 있는 항목. 뒤에 오는 질문은 빈 줄을 더 넣지 않는다. */

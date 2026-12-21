@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Box, Text, useStdin } from "ink";
+import { CURSOR_MARKER } from "./ime-cursor.js";
 
 const PASTE_START = "\x1b[200~";
 
@@ -307,7 +308,15 @@ export function InputBox(props: InputBoxProps) {
   };
 
   return (
-    <Box borderStyle="round" borderColor={props.borderColor} flexDirection="column">
+    // 좌우 테두리를 두지 않는다. Windows Terminal은 한글 조합 중인 글자를 커서 자리에 끼워 넣어
+    // 그 뒤의 내용을 밀어내므로, 오른쪽 테두리가 있으면 다음 줄로 넘어가 화면이 어긋나 보인다.
+    <Box
+      borderStyle="single"
+      borderLeft={false}
+      borderRight={false}
+      borderColor={props.borderColor}
+      flexDirection="column"
+    >
       <InputLines {...props} cursor={cursor} />
     </Box>
   );
@@ -323,10 +332,10 @@ function InputLines({
   if (!value) {
     return (
       <Text>
-        <Text color="green">{"> "}</Text>
+        <Text color="green">{"❯ "}</Text>
         {focus ? (
           <>
-            <Text inverse>{placeholder[0]}</Text>
+            <Text inverse>{CURSOR_MARKER + placeholder[0]}</Text>
             <Text dimColor>{placeholder.slice(1)}</Text>
           </>
         ) : (
@@ -373,7 +382,7 @@ function InputLines({
             ) : (
               <>
                 {line.text.slice(0, column).join("")}
-                <Text inverse>{line.text[column] ?? " "}</Text>
+                <Text inverse>{CURSOR_MARKER + (line.text[column] ?? " ")}</Text>
                 {line.text.slice(column + 1).join("")}
               </>
             )}

@@ -8,6 +8,7 @@ import { resolveEndpoint } from "./lib/endpoint.js";
 import { needsSetup, runSetup } from "./lib/setup.js";
 import type { CliOptions } from "./types.js";
 import { App } from "./ui/App.js";
+import { installImeCursor } from "./ui/ime-cursor.js";
 import { VERSION } from "./version.js";
 
 const program = new Command();
@@ -116,5 +117,6 @@ function parseTokenCount(value: string): number {
 
 function startApp(apiKey: string | null, options: CliOptions): void {
   // 실수로 종료하지 않도록 Ctrl+C는 App에서 두 번 눌러야 종료하게 처리한다.
+  installImeCursor();
   render(React.createElement(App, { apiKey, options }), { exitOnCtrlC: false });
 }
