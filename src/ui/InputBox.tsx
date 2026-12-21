@@ -372,7 +372,7 @@ function InputLines({
       {hiddenAbove > 0 ? <Text dimColor> ... 위 {hiddenAbove}줄</Text> : null}
       {visible.map((line, offset) => {
         const index = first + offset;
-        const prefix = index === 0 ? "> " : "  ";
+        const prefix = index === 0 ? "❯ " : "  ";
         const column = index === cursorLine ? cursor - line.start : -1;
         return (
           <Text key={index} wrap="wrap">
