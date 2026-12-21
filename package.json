@@ -18,10 +18,25 @@
     "dist",
     "README.md"
   ],
-  "keywords": [],
+  "keywords": [
+    "cli",
+    "terminal",
+    "ai",
+    "llm",
+    "coding-assistant",
+    "agent",
+    "ollama",
+    "llama.cpp",
+    "local-llm",
+    "lm-studio",
+    "vllm"
+  ],
   "author": "",
   "license": "ISC",
-  "description": "",
+  "engines": {
+    "node": ">=20.3"
+  },
+  "description": "Terminal coding assistant for Ollama Cloud and local LLM servers (llama.cpp, Ollama, LM Studio, vLLM)",
   "publishConfig": {
     "access": "public"
   },
