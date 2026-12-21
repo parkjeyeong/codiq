@@ -1,7 +1,7 @@
-import { lstat, realpath } from "node:fs/promises";
-import path from "node:path";
+import { lstat, realpath } from 'node:fs/promises';
+import path from 'node:path';
 
-const ENV_TEMPLATE_SUFFIXES = [".example", ".sample", ".template"];
+const ENV_TEMPLATE_SUFFIXES = ['.example', '.sample', '.template'];
 
 /**
  * 상대 경로를 작업 디렉터리 안의 절대 경로로 바꾼다.
@@ -30,16 +30,16 @@ export async function resolveInsideRoot(rootDir: string, filePath: string): Prom
 /** API Key 등이 들어 있을 수 있는 .env 계열 파일인지 확인한다. 예시 파일은 제외한다. */
 export function isSecretFile(filePath: string): boolean {
   const name = path.basename(filePath).toLowerCase();
-  return name.startsWith(".env") && !ENV_TEMPLATE_SUFFIXES.some((suffix) => name.endsWith(suffix));
+  return name.startsWith('.env') && !ENV_TEMPLATE_SUFFIXES.some((suffix) => name.endsWith(suffix));
 }
 
 export function isNotFound(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException)?.code === "ENOENT";
+  return (error as NodeJS.ErrnoException)?.code === 'ENOENT';
 }
 
 function isInside(rootDir: string, target: string): boolean {
   const relative = path.relative(rootDir, target);
-  return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
 async function entryExists(target: string): Promise<boolean> {

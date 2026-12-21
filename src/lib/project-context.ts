@@ -1,30 +1,30 @@
-import { readdir, readFile, stat } from "node:fs/promises";
-import path from "node:path";
+import { readdir, readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
 
 const IGNORED_DIRS = new Set([
-  ".git",
-  "node_modules",
-  "dist",
-  "build",
-  ".next",
-  ".turbo",
-  "coverage",
-  ".idea",
-  ".vscode",
+  '.git',
+  'node_modules',
+  'dist',
+  'build',
+  '.next',
+  '.turbo',
+  'coverage',
+  '.idea',
+  '.vscode',
 ]);
-const IGNORED_FILE_PREFIXES = [".env"];
+const IGNORED_FILE_PREFIXES = ['.env'];
 const KEY_FILES = new Set([
-  "package.json",
-  "package-lock.json",
-  "tsconfig.json",
-  "README.md",
-  "README",
-  "pyproject.toml",
-  "requirements.txt",
-  "Cargo.toml",
-  "go.mod",
-  "Dockerfile",
-  "docker-compose.yml",
+  'package.json',
+  'package-lock.json',
+  'tsconfig.json',
+  'README.md',
+  'README',
+  'pyproject.toml',
+  'requirements.txt',
+  'Cargo.toml',
+  'go.mod',
+  'Dockerfile',
+  'docker-compose.yml',
 ]);
 const MAX_DEPTH = 3;
 const MAX_FILES = 60;
@@ -44,20 +44,20 @@ export async function buildProjectContext(rootDir: string): Promise<string> {
   const lines: string[] = [];
 
   lines.push(`root: ${rootDir}`);
-  lines.push(`top-level entries: ${topLevelEntries.slice(0, 20).join(", ") || "(empty)"}`);
+  lines.push(`top-level entries: ${topLevelEntries.slice(0, 20).join(', ') || '(empty)'}`);
 
   if (scan.keyFiles.length > 0) {
-    lines.push(`key files: ${scan.keyFiles.join(", ")}`);
+    lines.push(`key files: ${scan.keyFiles.join(', ')}`);
   }
   if (scan.sourceFiles.length > 0) {
-    lines.push(`source files(sample): ${scan.sourceFiles.slice(0, 20).join(", ")}`);
+    lines.push(`source files(sample): ${scan.sourceFiles.slice(0, 20).join(', ')}`);
   }
   if (scan.fileSnippets.length > 0) {
-    lines.push("file snippets:");
+    lines.push('file snippets:');
     lines.push(...scan.fileSnippets.slice(0, MAX_SNIPPETS).map((snippet) => `- ${snippet}`));
   }
 
-  return lines.join("\n");
+  return lines.join('\n');
 }
 
 /** `visited`는 재귀 호출 사이에 공유되며, 전체 스캔 파일 수를 MAX_FILES로 제한한다. */
@@ -110,8 +110,8 @@ async function readSnippet(fullPath: string, relativePath: string): Promise<stri
     const info = await stat(fullPath);
     if (info.size > MAX_FILE_SIZE) return `${relativePath}: skipped, too large`;
 
-    const content = await readFile(fullPath, "utf8");
-    const snippet = content.replace(/\s+/g, " ").trim().slice(0, MAX_SNIPPET_LENGTH);
+    const content = await readFile(fullPath, 'utf8');
+    const snippet = content.replace(/\s+/g, ' ').trim().slice(0, MAX_SNIPPET_LENGTH);
     return snippet ? `${relativePath}: ${snippet}` : null;
   } catch {
     return null;

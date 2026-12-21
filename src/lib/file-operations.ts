@@ -1,10 +1,10 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { isNotFound, resolveInsideRoot } from "./paths.js";
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { isNotFound, resolveInsideRoot } from './paths.js';
 
 /** 승인을 받기 전에 계산해 둔 파일 변경. applyPlan으로 실제로 반영한다. */
 export interface FilePlan {
-  type: "create" | "update";
+  type: 'create' | 'update';
   path: string;
   /** update일 때 계획을 세운 시점의 내용. 승인을 기다리는 동안 바뀌었는지 확인하는 데 쓴다. */
   original: string | null;
@@ -24,7 +24,7 @@ export async function planCreate(
       `${filePath} 파일이 이미 존재합니다. read_file로 내용을 확인한 뒤 update_file로 수정하세요.`,
     );
   }
-  return { type: "create", path: filePath, original: null, updated: content };
+  return { type: 'create', path: filePath, original: null, updated: content };
 }
 
 /** 파일에 정확히 한 번 나오는 oldText를 newText로 바꾸는 계획. */
@@ -34,9 +34,9 @@ export async function planUpdate(
   oldText: string,
   newText: string,
 ): Promise<FilePlan> {
-  if (!oldText) throw new Error("old_text가 비어 있습니다.");
+  if (!oldText) throw new Error('old_text가 비어 있습니다.');
 
-  const original = await readFile(await resolveInsideRoot(rootDir, filePath), "utf8");
+  const original = await readFile(await resolveInsideRoot(rootDir, filePath), 'utf8');
   let matches = original.split(oldText).length - 1;
   // read_file 결과의 줄 번호까지 그대로 옮겨 적는 모델이 있어, 찾지 못하면 줄 번호를 빼고 다시 찾는다.
   if (matches === 0) {
@@ -60,7 +60,7 @@ export async function planUpdate(
 
   // 문자열을 그대로 넘기면 newText 안의 $&, $$ 등이 치환 패턴으로 해석된다.
   const updated = original.replace(oldText, () => newText);
-  return { type: "update", path: filePath, original, updated };
+  return { type: 'update', path: filePath, original, updated };
 }
 
 /**
@@ -74,9 +74,9 @@ export async function planReplaceLines(
   endLine: number,
   newText: string,
 ): Promise<FilePlan> {
-  const original = await readFile(await resolveInsideRoot(rootDir, filePath), "utf8");
-  const eol = original.includes("\r\n") ? "\r\n" : "\n";
-  const endsWithNewline = original.endsWith("\n");
+  const original = await readFile(await resolveInsideRoot(rootDir, filePath), 'utf8');
+  const eol = original.includes('\r\n') ? '\r\n' : '\n';
+  const endsWithNewline = original.endsWith('\n');
   const lines = original ? original.split(/\r?\n/) : [];
   if (endsWithNewline) lines.pop();
 
@@ -92,22 +92,22 @@ export async function planReplaceLines(
   }
 
   const text = stripLineNumbers(newText) ?? newText;
-  const inserted = text === "" ? [] : text.replace(/\r?\n$/, "").split(/\r?\n/);
+  const inserted = text === '' ? [] : text.replace(/\r?\n$/, '').split(/\r?\n/);
   const result = [...lines.slice(0, startLine - 1), ...inserted, ...lines.slice(endLine)];
   // 원래 파일의 줄바꿈 방식과 마지막 줄바꿈 여부를 유지한다. 빈 파일에 쓰면 마지막 줄바꿈을 붙인다.
-  const trailing = result.length > 0 && (endsWithNewline || !original) ? eol : "";
+  const trailing = result.length > 0 && (endsWithNewline || !original) ? eol : '';
   const updated = result.join(eol) + trailing;
-  return { type: "update", path: filePath, original, updated };
+  return { type: 'update', path: filePath, original, updated };
 }
 
 /**
  * 모든 줄이 read_file이 붙인 줄 번호("12\t")로 시작하면 줄 번호를 뺀 텍스트를, 아니면 null을 돌려준다.
  */
 export function stripLineNumbers(text: string): string | null {
-  const lines = text.split("\n");
-  const numbered = lines.filter((line) => line !== "");
+  const lines = text.split('\n');
+  const numbered = lines.filter((line) => line !== '');
   if (numbered.length === 0 || !numbered.every((line) => /^\s*\d+\t/.test(line))) return null;
-  return lines.map((line) => line.replace(/^\s*\d+\t/, "")).join("\n");
+  return lines.map((line) => line.replace(/^\s*\d+\t/, '')).join('\n');
 }
 
 /** 계획을 반영하고 실제로 쓴 파일의 절대 경로를 돌려준다. 승인을 기다리는 동안 파일이 바뀌었으면 덮어쓰지 않는다. */
@@ -120,28 +120,28 @@ export async function applyPlan(
   // 승인을 기다리는 동안 경로가 링크로 바뀌었을 수 있으므로 다시 확인한다.
   const targetPath = await resolveInsideRoot(rootDir, plan.path);
 
-  if (plan.type === "create") {
+  if (plan.type === 'create') {
     await mkdir(path.dirname(targetPath), { recursive: true });
     try {
-      await writeFile(targetPath, plan.updated, { encoding: "utf8", flag: "wx" });
+      await writeFile(targetPath, plan.updated, { encoding: 'utf8', flag: 'wx' });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       throw new Error(`${plan.path} 파일이 그 사이에 생성되었습니다. 다시 확인하세요.`);
     }
     return targetPath;
   }
 
-  const current = await readFile(targetPath, "utf8");
+  const current = await readFile(targetPath, 'utf8');
   if (current !== plan.original) {
     throw new Error(`${plan.path} 파일이 그 사이에 바뀌었습니다. 다시 읽은 뒤 수정하세요.`);
   }
-  await writeFile(targetPath, plan.updated, "utf8");
+  await writeFile(targetPath, plan.updated, 'utf8');
   return targetPath;
 }
 
 async function readIfExists(filePath: string): Promise<string | null> {
   try {
-    return await readFile(filePath, "utf8");
+    return await readFile(filePath, 'utf8');
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;

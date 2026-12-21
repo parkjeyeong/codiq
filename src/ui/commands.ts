@@ -7,17 +7,17 @@ export interface SlashCommand {
 }
 
 export const SLASH_COMMANDS: SlashCommand[] = [
-  { name: "clear", description: "대화 내용을 지우고 새로 시작합니다" },
+  { name: 'clear', description: '대화 내용을 지우고 새로 시작합니다' },
   {
-    name: "model",
-    description: "모델을 확인하거나 바꿉니다. --save를 붙이면 기본값으로 저장합니다",
-    argument: "[모델] [--save]",
+    name: 'model',
+    description: '모델을 확인하거나 바꿉니다. --save를 붙이면 기본값으로 저장합니다',
+    argument: '[모델] [--save]',
   },
-  { name: "undo", description: "직전 요청에서 codiq가 바꾼 파일을 되돌립니다" },
-  { name: "diff", description: "이번 세션에서 codiq가 바꾼 파일의 변경 내용을 봅니다" },
-  { name: "init", description: "프로젝트를 분석해 CODIQ.md 지침 파일을 만듭니다" },
-  { name: "help", description: "사용법과 명령 목록을 봅니다" },
-  { name: "exit", description: "codiq를 종료합니다" },
+  { name: 'undo', description: '직전 요청에서 codiq가 바꾼 파일을 되돌립니다' },
+  { name: 'diff', description: '이번 세션에서 codiq가 바꾼 파일의 변경 내용을 봅니다' },
+  { name: 'init', description: '프로젝트를 분석해 CODIQ.md 지침 파일을 만듭니다' },
+  { name: 'help', description: '사용법과 명령 목록을 봅니다' },
+  { name: 'exit', description: 'codiq를 종료합니다' },
 ];
 
 export interface Suggestion {
@@ -41,10 +41,10 @@ export interface ParsedCommand {
  */
 export function parseCommand(input: string): ParsedCommand | null {
   const text = input.trim();
-  if (!text.startsWith("/") || text.includes("\n")) return null;
+  if (!text.startsWith('/') || text.includes('\n')) return null;
   const [name, ...rest] = text.slice(1).split(/\s+/);
   const command = SLASH_COMMANDS.find((item) => item.name === name.toLowerCase());
-  return command ? { command, args: rest.join(" ") } : null;
+  return command ? { command, args: rest.join(' ') } : null;
 }
 
 /** /로 시작하는 한 단어인지. 아는 명령이 아니면 메시지로 보내지 않고 알려 준다. */
@@ -57,14 +57,14 @@ export function getSuggestions(
   input: string,
   context: { models: string[]; currentModel: string },
 ): Suggestion[] {
-  if (!input.startsWith("/") || input.includes("\n")) return [];
+  if (!input.startsWith('/') || input.includes('\n')) return [];
 
   const modelArgument = /^\/model\s+(.*)$/i.exec(input);
   if (modelArgument) {
     const query = modelArgument[1].trim().toLowerCase();
     return rank(context.models, query, (model) => model).map((model) => ({
       label: model,
-      description: model === context.currentModel ? "사용 중" : "",
+      description: model === context.currentModel ? '사용 중' : '',
       value: `/model ${model}`,
       completion: `/model ${model}`,
     }));
@@ -73,10 +73,10 @@ export function getSuggestions(
   if (/\s/.test(input)) return [];
   const query = input.slice(1).toLowerCase();
   return rank(SLASH_COMMANDS, query, (command) => command.name).map((command) => ({
-    label: `/${command.name}${command.argument ? ` ${command.argument}` : ""}`,
+    label: `/${command.name}${command.argument ? ` ${command.argument}` : ''}`,
     description: command.description,
     value: `/${command.name}`,
-    completion: `/${command.name}${command.argument ? " " : ""}`,
+    completion: `/${command.name}${command.argument ? ' ' : ''}`,
   }));
 }
 

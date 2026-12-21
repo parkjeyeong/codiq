@@ -1,4 +1,4 @@
-export type ApiKind = "ollama" | "openai";
+export type ApiKind = 'ollama' | 'openai';
 
 export interface Endpoint {
   url: string;
@@ -18,19 +18,19 @@ export function resolveEndpoint(baseUrl: string): Endpoint {
   } catch {
     throw new Error(`API URL 형식이 올바르지 않습니다: ${baseUrl}`);
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new Error(`API URL은 http:// 또는 https:// 로 시작해야 합니다: ${baseUrl}`);
   }
 
-  const pathname = url.pathname.replace(/\/+$/, "");
-  if (pathname === "") url.pathname = "/v1/chat/completions";
-  else if (pathname.endsWith("/v1")) url.pathname = `${pathname}/chat/completions`;
+  const pathname = url.pathname.replace(/\/+$/, '');
+  if (pathname === '') url.pathname = '/v1/chat/completions';
+  else if (pathname.endsWith('/v1')) url.pathname = `${pathname}/chat/completions`;
   else url.pathname = pathname;
 
-  const isOllamaHost = url.hostname === "ollama.com" || url.hostname.endsWith(".ollama.com");
+  const isOllamaHost = url.hostname === 'ollama.com' || url.hostname.endsWith('.ollama.com');
   return {
     url: url.href,
-    kind: url.pathname.endsWith("/api/chat") ? "ollama" : "openai",
-    isCloud: url.protocol === "https:" && isOllamaHost,
+    kind: url.pathname.endsWith('/api/chat') ? 'ollama' : 'openai',
+    isCloud: url.protocol === 'https:' && isOllamaHost,
   };
 }

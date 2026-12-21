@@ -12,15 +12,15 @@ export interface Span {
 /** 화면의 한 줄. */
 export type Row = Span[];
 
-type Style = Omit<Span, "text">;
+type Style = Omit<Span, 'text'>;
 
-const CODE_COLOR = "yellow";
-const HEADING_STYLE: Style = { bold: true, color: "cyan" };
+const CODE_COLOR = 'yellow';
+const HEADING_STYLE: Style = { bold: true, color: 'cyan' };
 const BORDER: Style = { dim: true };
 
 /** 마크다운을 터미널 폭에 맞춰 스타일이 적용된 줄로 바꾼다. 스트리밍 중인 미완성 문서도 처리한다. */
 export function renderMarkdown(markdown: string, width: number): Row[] {
-  const lines = markdown.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n");
+  const lines = markdown.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n');
   const rows: Row[] = [];
   let fence: RegExp | null = null;
 
@@ -32,9 +32,9 @@ export function renderMarkdown(markdown: string, width: number): Row[] {
       else
         rows.push(
           ...wrap([{ text: line, color: CODE_COLOR }], width, {
-            prefix: "  ",
-            continuation: "  ",
-            mode: "char",
+            prefix: '  ',
+            continuation: '  ',
+            mode: 'char',
           }),
         );
       continue;
@@ -50,7 +50,7 @@ export function renderMarkdown(markdown: string, width: number): Row[] {
 
     if (isTableStart(lines, index)) {
       let end = index + 2;
-      while (end < lines.length && lines[end].includes("|") && lines[end].trim()) end += 1;
+      while (end < lines.length && lines[end].includes('|') && lines[end].trim()) end += 1;
       rows.push(...renderTable(lines.slice(index, end), width));
       index = end - 1;
       continue;
@@ -63,13 +63,13 @@ export function renderMarkdown(markdown: string, width: number): Row[] {
     }
 
     if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) {
-      rows.push([{ text: "─".repeat(Math.max(width, 1)), ...BORDER }]);
+      rows.push([{ text: '─'.repeat(Math.max(width, 1)), ...BORDER }]);
       continue;
     }
 
     const quote = /^\s{0,3}>\s?(.*)$/.exec(line);
     if (quote) {
-      const prefix: Span = { text: "│ ", ...BORDER };
+      const prefix: Span = { text: '│ ', ...BORDER };
       rows.push(
         ...wrap(parseInline(quote[1], { italic: true }), width, { prefix, continuation: prefix }),
       );
@@ -80,18 +80,18 @@ export function renderMarkdown(markdown: string, width: number): Row[] {
     if (item) {
       const [, indent, marker, rest] = item;
       const task = /^\[([ xX])\]\s+(.*)$/.exec(rest);
-      const bullet = task ? (task[1] === " " ? "☐" : "☑") : /\d/.test(marker) ? marker : "•";
+      const bullet = task ? (task[1] === ' ' ? '☐' : '☑') : /\d/.test(marker) ? marker : '•';
       const prefix = `${indent}${bullet} `;
       rows.push(
         ...wrap(parseInline(task ? task[2] : rest), width, {
           prefix,
-          continuation: " ".repeat(textWidth(prefix)),
+          continuation: ' '.repeat(textWidth(prefix)),
         }),
       );
       continue;
     }
 
-    rows.push(...wrap(parseInline(line.replace(/<br\s*\/?>/gi, "\n")), width));
+    rows.push(...wrap(parseInline(line.replace(/<br\s*\/?>/gi, '\n')), width));
   }
 
   return rows;
@@ -99,7 +99,7 @@ export function renderMarkdown(markdown: string, width: number): Row[] {
 
 /** 마크다운으로 해석하지 않고 폭에 맞춰 줄만 나눈다. */
 export function renderPlain(text: string, width: number): Row[] {
-  return wrap([{ text: text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ") }], width);
+  return wrap([{ text: text.replace(/\r\n?/g, '\n').replace(/\t/g, '    ') }], width);
 }
 
 /** 터미널에서 차지하는 칸 수. 한글, 한자, 전각 문자와 이모지는 두 칸으로 센다. */
@@ -169,10 +169,10 @@ const INLINE_RULES: InlineRule[] = [
 
 function parseInline(text: string, style: Style = {}): Span[] {
   const spans: Span[] = [];
-  let plain = "";
+  let plain = '';
   const flush = () => {
     if (plain) spans.push({ text: plain, ...style });
-    plain = "";
+    plain = '';
   };
 
   for (let index = 0; index < text.length;) {
@@ -198,41 +198,41 @@ function parseInline(text: string, style: Style = {}): Span[] {
 
 // ── 표 ─────────────────────────────────────────────────────
 
-type Align = "left" | "center" | "right";
+type Align = 'left' | 'center' | 'right';
 
 function isTableStart(lines: string[], index: number): boolean {
   const separator = lines[index + 1];
-  if (!lines[index].includes("|") || !separator?.includes("|")) return false;
+  if (!lines[index].includes('|') || !separator?.includes('|')) return false;
   const cells = splitRow(separator);
   return cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell));
 }
 
 /** 표의 한 행을 칸으로 나눈다. 모델이 자주 그렇게 쓰므로, 코드 안의 `|`는 칸 구분으로 보지 않는다. */
 function splitRow(line: string): string[] {
-  const text = line.trim().replace(/^\|/, "");
+  const text = line.trim().replace(/^\|/, '');
   const cells: string[] = [];
-  let cell = "";
+  let cell = '';
   let fence = 0;
 
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index];
-    if (char === "\\" && text[index + 1] === "|") {
-      cell += "|";
+    if (char === '\\' && text[index + 1] === '|') {
+      cell += '|';
       index += 1;
       continue;
     }
-    if (char === "`") {
+    if (char === '`') {
       let run = 1;
-      while (text[index + run] === "`") run += 1;
+      while (text[index + run] === '`') run += 1;
       if (fence === 0) fence = run;
       else if (run === fence) fence = 0;
-      cell += "`".repeat(run);
+      cell += '`'.repeat(run);
       index += run - 1;
       continue;
     }
-    if (char === "|" && fence === 0) {
+    if (char === '|' && fence === 0) {
       cells.push(cell.trim());
-      cell = "";
+      cell = '';
       continue;
     }
     cell += char;
@@ -246,17 +246,17 @@ const MIN_WRAPPED_WIDTH = 16;
 
 function renderTable(lines: string[], width: number): Row[] {
   const aligns: Align[] = splitRow(lines[1]).map((cell) =>
-    cell.startsWith(":") && cell.endsWith(":") ? "center" : cell.endsWith(":") ? "right" : "left",
+    cell.startsWith(':') && cell.endsWith(':') ? 'center' : cell.endsWith(':') ? 'right' : 'left',
   );
   // 칸 안의 <br>은 줄바꿈으로, 칸 첫머리의 "* "나 "- "는 글머리 기호로 보여준다.
   const toCells = (line: string) =>
     splitRow(line).map((cell) =>
       parseInline(
         cell
-          .replace(/<br\s*\/?>/gi, "\n")
-          .split("\n")
-          .map((part) => part.trim().replace(/^[*+-]\s+/, "• "))
-          .join("\n"),
+          .replace(/<br\s*\/?>/gi, '\n')
+          .split('\n')
+          .map((part) => part.trim().replace(/^[*+-]\s+/, '• '))
+          .join('\n'),
       ),
     );
   const header = toCells(lines[0]).map((cell) => cell.map((span) => ({ ...span, bold: true })));
@@ -273,30 +273,30 @@ function renderTable(lines: string[], width: number): Row[] {
   const wrapped = widths.some((w, column) => w < natural[column]);
 
   const line = (left: string, middle: string, right: string): Row => [
-    { text: `${left}${widths.map((w) => "─".repeat(w + 2)).join(middle)}${right}`, ...BORDER },
+    { text: `${left}${widths.map((w) => '─'.repeat(w + 2)).join(middle)}${right}`, ...BORDER },
   ];
   const row = (cells: Span[][]): Row[] => {
     const cellLines = widths.map((w, column) => wrapCell(cells[column] ?? [], w));
     const height = Math.max(...cellLines.map((rows) => rows.length));
     return Array.from({ length: height }, (_, index) => {
-      const result: Row = [{ text: "│", ...BORDER }];
+      const result: Row = [{ text: '│', ...BORDER }];
       widths.forEach((w, column) => {
         const content = cellLines[column][index] ?? [];
         const space = w - spansWidth(content);
-        const align = aligns[column] ?? "left";
-        const left = align === "right" ? space : align === "center" ? Math.floor(space / 2) : 0;
-        result.push({ text: ` ${" ".repeat(left)}` }, ...content, {
-          text: `${" ".repeat(space - left)} `,
+        const align = aligns[column] ?? 'left';
+        const left = align === 'right' ? space : align === 'center' ? Math.floor(space / 2) : 0;
+        result.push({ text: ` ${' '.repeat(left)}` }, ...content, {
+          text: `${' '.repeat(space - left)} `,
         });
-        result.push({ text: "│", ...BORDER });
+        result.push({ text: '│', ...BORDER });
       });
       return result;
     });
   };
 
-  const separator = line("├", "┼", "┤");
+  const separator = line('├', '┼', '┤');
   return [
-    line("┌", "┬", "┐"),
+    line('┌', '┬', '┐'),
     ...row(header),
     separator,
     ...body.flatMap((cells, index) =>
@@ -304,7 +304,7 @@ function renderTable(lines: string[], width: number): Row[] {
         ? [separator, ...row(cells)]
         : row(cells),
     ),
-    line("└", "┴", "┘"),
+    line('└', '┴', '┘'),
   ];
 }
 
@@ -332,13 +332,13 @@ function fitColumns(natural: number[], available: number): number[] | null {
 function wrapCell(spans: Span[], width: number): Row[] {
   const parts: Span[][] = [[]];
   for (const span of spans) {
-    span.text.split("\n").forEach((text, index) => {
+    span.text.split('\n').forEach((text, index) => {
       if (index > 0) parts.push([]);
       if (text) parts[parts.length - 1].push({ ...span, text });
     });
   }
   return parts.flatMap((part) =>
-    wrap(part, width, part[0]?.text.startsWith("• ") ? { continuation: "  " } : {}),
+    wrap(part, width, part[0]?.text.startsWith('• ') ? { continuation: '  ' } : {}),
   );
 }
 
@@ -347,7 +347,7 @@ function longestLine(spans: Span[]): number {
   let longest = 0;
   let current = 0;
   for (const span of spans) {
-    const parts = span.text.split("\n");
+    const parts = span.text.split('\n');
     parts.forEach((part, index) => {
       if (index > 0) current = 0;
       current += textWidth(part);
@@ -369,12 +369,12 @@ function renderTableAsList(header: Span[][], body: Span[][][], width: number): R
     cells.forEach((cell, column) => {
       if (spansWidth(cell) === 0) return;
       const name = header[column] ?? [{ text: `${column + 1}`, bold: true }];
-      const marker = column === 0 ? "• " : "  ";
-      const label = continues ? [] : [...name, { text: ": " }];
+      const marker = column === 0 ? '• ' : '  ';
+      const label = continues ? [] : [...name, { text: ': ' }];
       rows.push(
         ...wrap([...label, ...cell], width, {
           prefix: marker,
-          continuation: "    ",
+          continuation: '    ',
         }),
       );
     });
@@ -388,7 +388,7 @@ interface WrapOptions {
   prefix?: Span | string;
   continuation?: Span | string;
   /** word: 가능하면 공백에서 나눈다. char: 글자 단위로 나눈다(코드). */
-  mode?: "word" | "char";
+  mode?: 'word' | 'char';
 }
 
 interface Cell {
@@ -399,20 +399,20 @@ interface Cell {
 
 function wrap(spans: Span[], width: number, options: WrapOptions = {}): Row[] {
   const toSpan = (value: Span | string | undefined): Span | null =>
-    value === undefined || value === ""
+    value === undefined || value === ''
       ? null
-      : typeof value === "string"
+      : typeof value === 'string'
         ? { text: value }
         : value;
   const firstPrefix = toSpan(options.prefix);
   const nextPrefix = toSpan(options.continuation);
-  const mode = options.mode ?? "word";
+  const mode = options.mode ?? 'word';
 
   const rows: Row[] = [];
   let cells: Cell[] = [];
   let prefix = firstPrefix;
   let used = 0;
-  const available = () => Math.max(width - textWidth(prefix?.text ?? ""), 1);
+  const available = () => Math.max(width - textWidth(prefix?.text ?? ''), 1);
   const push = (line: Cell[]) => {
     rows.push(prefix ? [prefix, ...toSpans(line)] : toSpans(line));
     prefix = nextPrefix;
@@ -420,7 +420,7 @@ function wrap(spans: Span[], width: number, options: WrapOptions = {}): Row[] {
 
   for (const span of spans) {
     for (const char of span.text) {
-      if (char === "\n") {
+      if (char === '\n') {
         push(cells);
         cells = [];
         used = 0;
@@ -430,7 +430,7 @@ function wrap(spans: Span[], width: number, options: WrapOptions = {}): Row[] {
       const charW = charWidth(char);
       if (used + charW > available() && cells.length > 0) {
         let carry: Cell[] = [];
-        const space = mode === "word" ? findLastIndex(cells, (cell) => cell.char === " ") : -1;
+        const space = mode === 'word' ? findLastIndex(cells, (cell) => cell.char === ' ') : -1;
         if (space > 0) {
           carry = cells.slice(space + 1);
           cells = cells.slice(0, space);
@@ -438,7 +438,7 @@ function wrap(spans: Span[], width: number, options: WrapOptions = {}): Row[] {
         push(cells);
         cells = carry;
         used = carry.reduce((sum, cell) => sum + cell.width, 0);
-        if (char === " " && cells.length === 0) continue;
+        if (char === ' ' && cells.length === 0) continue;
       }
 
       cells.push({ char, width: charW, span });

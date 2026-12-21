@@ -36,9 +36,9 @@ export function createSplitState(): SplitState {
 export function takeCompleteLines(text: string, state: SplitState, final = false): SplitResult {
   let { fence, blankLines, started } = state;
   const pieces: string[] = [];
-  const lines = text.split("\n");
+  const lines = text.split('\n');
   // 마지막 요소는 줄바꿈으로 끝나지 않은, 아직 쓰는 중인 줄이다.
-  const partial = lines.pop() ?? "";
+  const partial = lines.pop() ?? '';
   if (final && partial) lines.push(partial);
 
   let consumed = 0;
@@ -55,7 +55,7 @@ export function takeCompleteLines(text: string, state: SplitState, final = false
   };
 
   const emit = (body: string) => {
-    const prefix = started ? "\n".repeat(blankLines) : "";
+    const prefix = started ? '\n'.repeat(blankLines) : '';
     pieces.push(prefix + body);
     blankLines = 0;
     started = true;
@@ -94,12 +94,12 @@ export function takeCompleteLines(text: string, state: SplitState, final = false
       continue;
     }
 
-    if (line.includes("|")) {
+    if (line.includes('|')) {
       // 표일 수 있으므로 "|"가 든 줄이 끝날 때까지 모아서 한 번에 출력한다.
       let end = index;
-      while (end < lines.length && lines[end].includes("|") && lines[end].trim()) end += 1;
+      while (end < lines.length && lines[end].includes('|') && lines[end].trim()) end += 1;
       if (end === lines.length && !final) break;
-      emit(lines.slice(index, end).join("\n"));
+      emit(lines.slice(index, end).join('\n'));
       consumed += lineEnd(end - index);
       index = end;
       continue;
@@ -122,10 +122,10 @@ export function describePending(
   rest: string,
   state: SplitState,
 ): { markdown: string } | { tableRows: number } {
-  if (!rest) return { markdown: "" };
+  if (!rest) return { markdown: '' };
   if (state.fence) return { markdown: `${state.fence}\n${rest}` };
   // 완성된 줄은 모두 출력하므로, 남은 부분에 줄바꿈이 있으면 표를 모으는 중이다.
-  if (rest.includes("\n"))
-    return { tableRows: rest.split("\n").filter((line) => line.trim()).length };
+  if (rest.includes('\n'))
+    return { tableRows: rest.split('\n').filter((line) => line.trim()).length };
   return { markdown: rest };
 }

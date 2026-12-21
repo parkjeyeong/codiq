@@ -1,8 +1,8 @@
-import { access, readFile } from "node:fs/promises";
-import path from "node:path";
-import { CONFIG_DIR } from "./config.js";
+import { access, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { CONFIG_DIR } from './config.js';
 
-export const INSTRUCTIONS_FILE = "CODIQ.md";
+export const INSTRUCTIONS_FILE = 'CODIQ.md';
 /** 지침 파일 하나에서 읽는 최대 길이. 컨텍스트를 지나치게 차지하지 않게 한다. */
 const MAX_INSTRUCTIONS_CHARS = 16_000;
 
@@ -26,7 +26,7 @@ export async function loadInstructions(cwd: string): Promise<InstructionSource[]
     ...projectDirs.map((dir) => {
       const file = path.join(dir, INSTRUCTIONS_FILE);
       const relative = path.relative(cwd, file);
-      return { file, label: relative.startsWith("..") ? relative : `./${relative}` };
+      return { file, label: relative.startsWith('..') ? relative : `./${relative}` };
     }),
   ];
   const sources: InstructionSource[] = [];
@@ -38,7 +38,7 @@ export async function loadInstructions(cwd: string): Promise<InstructionSource[]
     seen.add(path.resolve(file));
     let content: string;
     try {
-      content = await readFile(file, "utf8");
+      content = await readFile(file, 'utf8');
     } catch {
       continue;
     }
@@ -62,7 +62,7 @@ async function findProjectDirs(cwd: string): Promise<string[]> {
   const dirs: string[] = [];
   for (let dir = cwd; ; dir = path.dirname(dir)) {
     dirs.unshift(dir);
-    if (await exists(path.join(dir, ".git"))) return dirs;
+    if (await exists(path.join(dir, '.git'))) return dirs;
     if (path.dirname(dir) === dir) return [cwd];
   }
 }
@@ -78,13 +78,13 @@ async function exists(file: string): Promise<boolean> {
 
 /** 시스템 프롬프트에 넣을 지침 부분. 지침이 없으면 빈 문자열. */
 export function formatInstructions(sources: InstructionSource[]): string {
-  if (sources.length === 0) return "";
+  if (sources.length === 0) return '';
   return [
-    "## 사용자 지침",
+    '## 사용자 지침',
     `아래는 사용자가 ${INSTRUCTIONS_FILE}에 적어 둔 지침입니다. 답변 방식과 작업 방법은 기본 규칙보다 이 지침을 우선해 따르세요. 단, 승인 절차와 비밀 파일 보호 같은 안전 규칙은 바꿀 수 없습니다.`,
     ...sources.map(
       (source) =>
-        `### ${source.label}${source.truncated ? " (너무 길어 앞부분만 넣었습니다)" : ""}\n${source.content}`,
+        `### ${source.label}${source.truncated ? ' (너무 길어 앞부분만 넣었습니다)' : ''}\n${source.content}`,
     ),
-  ].join("\n\n");
+  ].join('\n\n');
 }

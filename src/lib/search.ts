@@ -1,23 +1,23 @@
-import { execFile } from "node:child_process";
-import { lstat, open, readdir } from "node:fs/promises";
-import path from "node:path";
-import { promisify } from "node:util";
-import { isSecretFile } from "./paths.js";
+import { execFile } from 'node:child_process';
+import { lstat, open, readdir } from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { isSecretFile } from './paths.js';
 
 const IGNORED_DIRS = new Set([
-  ".git",
-  "node_modules",
-  "dist",
-  "build",
-  ".next",
-  ".turbo",
-  "coverage",
-  ".idea",
-  ".vscode",
-  "__pycache__",
-  ".venv",
-  "venv",
-  "target",
+  '.git',
+  'node_modules',
+  'dist',
+  'build',
+  '.next',
+  '.turbo',
+  'coverage',
+  '.idea',
+  '.vscode',
+  '__pycache__',
+  '.venv',
+  'venv',
+  'target',
 ]);
 const MAX_FILES = 20_000;
 const MAX_LISTED_FILES = 200;
@@ -33,7 +33,7 @@ const execFileAsync = promisify(execFile);
  * 작업 디렉터리 밖을 가리킬 수 있는 심볼릭 링크는 제외한다.
  */
 export async function listProjectFiles(rootDir: string): Promise<string[]> {
-  const candidates = (await listGitFiles(rootDir)) ?? (await walk(rootDir, ""));
+  const candidates = (await listGitFiles(rootDir)) ?? (await walk(rootDir, ''));
   const files: string[] = [];
   for (const file of candidates) {
     try {
@@ -46,7 +46,7 @@ export async function listProjectFiles(rootDir: string): Promise<string[]> {
 }
 
 /** 경로나 glob 패턴(`*`, `**`, `?`)으로 파일을 찾는다. */
-export async function findFiles(rootDir: string, pattern = "", directory = ""): Promise<string> {
+export async function findFiles(rootDir: string, pattern = '', directory = ''): Promise<string> {
   const files = filterByDirectory(await listProjectFiles(rootDir), directory);
   const matcher = toMatcher(pattern);
   const matched = files.filter(matcher);
@@ -56,8 +56,8 @@ export async function findFiles(rootDir: string, pattern = "", directory = ""): 
   const more =
     matched.length > shown.length
       ? `\n... 외 ${matched.length - shown.length}개. pattern이나 path로 범위를 좁히세요.`
-      : "";
-  return `${matched.length}개 파일\n${shown.join("\n")}${more}`;
+      : '';
+  return `${matched.length}개 파일\n${shown.join('\n')}${more}`;
 }
 
 export interface SearchOptions {
@@ -73,8 +73,8 @@ export async function searchCode(
   query: string,
   options: SearchOptions = {},
 ): Promise<string> {
-  if (!query) throw new Error("query가 비어 있습니다.");
-  const flags = options.caseSensitive ? "" : "i";
+  if (!query) throw new Error('query가 비어 있습니다.');
+  const flags = options.caseSensitive ? '' : 'i';
   let pattern: RegExp;
   try {
     pattern = new RegExp(options.regex ? query : escapeRegExp(query), flags);
@@ -82,7 +82,7 @@ export async function searchCode(
     throw new Error(`정규식이 올바르지 않습니다: ${(error as Error).message}`);
   }
 
-  const files = filterByDirectory(await listProjectFiles(rootDir), options.directory ?? "");
+  const files = filterByDirectory(await listProjectFiles(rootDir), options.directory ?? '');
   const results: string[] = [];
   let matchedFiles = 0;
   let truncated = false;
@@ -94,7 +94,7 @@ export async function searchCode(
     if (content === null) continue;
 
     let fileMatches = 0;
-    const lines = content.split("\n");
+    const lines = content.split('\n');
     for (let index = 0; index < lines.length; index += 1) {
       if (!pattern.test(lines[index])) continue;
       if (results.length >= MAX_MATCHES || fileMatches >= MAX_MATCHES_PER_FILE) {
@@ -111,19 +111,19 @@ export async function searchCode(
   if (results.length === 0)
     return `"${query}"와 일치하는 내용이 없습니다. (검색한 파일 ${files.length}개)`;
   const note = truncated
-    ? "\n... 결과가 많아 일부만 보여줍니다. path나 query로 범위를 좁히세요."
-    : "";
-  return `${matchedFiles}개 파일에서 ${results.length}건\n${results.join("\n")}${note}`;
+    ? '\n... 결과가 많아 일부만 보여줍니다. path나 query로 범위를 좁히세요.'
+    : '';
+  return `${matchedFiles}개 파일에서 ${results.length}건\n${results.join('\n')}${note}`;
 }
 
 async function listGitFiles(rootDir: string): Promise<string[] | null> {
   try {
     const { stdout } = await execFileAsync(
-      "git",
-      ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+      'git',
+      ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
       { cwd: rootDir, maxBuffer: 64 * 1024 * 1024 },
     );
-    return [...new Set(stdout.split("\0").filter(Boolean))].slice(0, MAX_FILES);
+    return [...new Set(stdout.split('\0').filter(Boolean))].slice(0, MAX_FILES);
   } catch {
     return null;
   }
@@ -142,7 +142,7 @@ async function walk(rootDir: string, relativeDir: string, found: string[] = []):
     if (entry.isDirectory()) {
       if (
         IGNORED_DIRS.has(entry.name) ||
-        (entry.name.startsWith(".") && entry.name !== ".github")
+        (entry.name.startsWith('.') && entry.name !== '.github')
       ) {
         continue;
       }
@@ -156,11 +156,11 @@ async function walk(rootDir: string, relativeDir: string, found: string[] = []):
 
 function filterByDirectory(files: string[], directory: string): string[] {
   if (!directory.trim()) return files;
-  const normalized = path.posix.normalize(directory.trim().replace(/\\/g, "/")).replace(/\/$/, "");
-  if (normalized === ".." || normalized.startsWith("../") || path.posix.isAbsolute(normalized)) {
+  const normalized = path.posix.normalize(directory.trim().replace(/\\/g, '/')).replace(/\/$/, '');
+  if (normalized === '..' || normalized.startsWith('../') || path.posix.isAbsolute(normalized)) {
     throw new Error(`작업 디렉터리 밖의 경로는 사용할 수 없습니다: ${directory}`);
   }
-  if (normalized === ".") return files;
+  if (normalized === '.') return files;
   return files.filter((file) => file === normalized || file.startsWith(`${normalized}/`));
 }
 
@@ -176,19 +176,19 @@ function toMatcher(pattern: string): (file: string) => boolean {
   const source = trimmed
     .split(/(\*\*\/|\*\*|\*|\?)/)
     .map((part) =>
-      part === "**/"
-        ? "(?:.*/)?"
-        : part === "**"
-          ? ".*"
-          : part === "*"
-            ? "[^/]*"
-            : part === "?"
-              ? "[^/]"
+      part === '**/'
+        ? '(?:.*/)?'
+        : part === '**'
+          ? '.*'
+          : part === '*'
+            ? '[^/]*'
+            : part === '?'
+              ? '[^/]'
               : escapeRegExp(part),
     )
-    .join("");
-  const regex = new RegExp(`^${source}$`, "i");
-  const matchName = !trimmed.includes("/");
+    .join('');
+  const regex = new RegExp(`^${source}$`, 'i');
+  const matchName = !trimmed.includes('/');
   return (file) => regex.test(file) || (matchName && regex.test(path.posix.basename(file)));
 }
 
@@ -196,12 +196,12 @@ function toMatcher(pattern: string): (file: string) => boolean {
 async function readTextFile(filePath: string): Promise<string | null> {
   let handle;
   try {
-    handle = await open(filePath, "r");
+    handle = await open(filePath, 'r');
     const info = await handle.stat();
     if (info.size > MAX_SEARCH_FILE_SIZE) return null;
     const buffer = await handle.readFile();
     if (buffer.subarray(0, 8000).includes(0)) return null;
-    return buffer.toString("utf8");
+    return buffer.toString('utf8');
   } catch {
     return null;
   } finally {
@@ -214,5 +214,5 @@ function clip(text: string): string {
 }
 
 function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

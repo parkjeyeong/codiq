@@ -1,11 +1,11 @@
-import type { ChatMessage } from "../types.js";
-import { resolveEndpoint } from "./endpoint.js";
-import type { ToolDefinition } from "./llm.js";
+import type { ChatMessage } from '../types.js';
+import { resolveEndpoint } from './endpoint.js';
+import type { ToolDefinition } from './llm.js';
 
 /** 크기를 알 수 없을 때 가정하는 컨텍스트 크기. 작게 잡아야 넘치지 않는다. */
 const FALLBACK_CONTEXT_SIZE = 8192;
 const DETECT_TIMEOUT_MS = 3_000;
-const CLEARED_NOTE = "(컨텍스트를 아끼기 위해 내용을 비웠습니다. 필요하면 도구를 다시 호출하세요.)";
+const CLEARED_NOTE = '(컨텍스트를 아끼기 위해 내용을 비웠습니다. 필요하면 도구를 다시 호출하세요.)';
 const MIN_TRUNCATED_LENGTH = 400;
 
 export interface ContextUsage {
@@ -56,7 +56,7 @@ export function estimateRequest(
 
 /** fitToContext가 내용을 비운 도구 결과인지 확인한다. */
 export function isCleared(message: ChatMessage): boolean {
-  return message.role === "tool" && message.content === CLEARED_NOTE;
+  return message.role === 'tool' && message.content === CLEARED_NOTE;
 }
 
 /**
@@ -85,10 +85,10 @@ export function fitToContext(
   const fits = () => (result.estimate = estimateRequest(messages, tools, key)) <= budget;
   if (fits()) return result;
 
-  const lastAssistant = findLastIndex(messages, (message) => message.role === "assistant");
+  const lastAssistant = findLastIndex(messages, (message) => message.role === 'assistant');
   for (let index = 0; index < lastAssistant; index += 1) {
     const message = messages[index];
-    if (message.role !== "tool" || message.content.length <= CLEARED_NOTE.length) continue;
+    if (message.role !== 'tool' || message.content.length <= CLEARED_NOTE.length) continue;
     message.content = CLEARED_NOTE;
     result.clearedResults += 1;
     if (fits()) return result;
@@ -98,7 +98,7 @@ export function fitToContext(
   let currentTurn = turnStart;
   while (currentTurn > 1) {
     let next = 2;
-    while (next < currentTurn && messages[next].role !== "user") next += 1;
+    while (next < currentTurn && messages[next].role !== 'user') next += 1;
     const count = next - 1;
     messages.splice(1, count);
     currentTurn -= count;
@@ -106,7 +106,7 @@ export function fitToContext(
     if (fits()) return result;
   }
 
-  const latest = messages[findLastIndex(messages, (message) => message.role === "assistant")];
+  const latest = messages[findLastIndex(messages, (message) => message.role === 'assistant')];
   for (const message of messages) {
     if (message !== latest) delete message.reasoning;
   }
@@ -139,11 +139,11 @@ export interface ContextSizeOptions {
  */
 export async function detectContextSize(options: ContextSizeOptions): Promise<number> {
   const endpoint = resolveEndpoint(options.baseUrl);
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (options.apiKey) headers.Authorization = `Bearer ${options.apiKey}`;
   const get = async (url: string, body?: unknown): Promise<any> => {
     const response = await fetch(url, {
-      method: body ? "POST" : "GET",
+      method: body ? 'POST' : 'GET',
       headers,
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(DETECT_TIMEOUT_MS),
@@ -151,28 +151,28 @@ export async function detectContextSize(options: ContextSizeOptions): Promise<nu
     return response.ok ? await response.json() : null;
   };
   const positive = (value: unknown) =>
-    typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+    typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
 
   try {
-    if (endpoint.kind === "ollama") {
-      const info = await get(endpoint.url.replace(/\/api\/chat$/, "/api/show"), {
+    if (endpoint.kind === 'ollama') {
+      const info = await get(endpoint.url.replace(/\/api\/chat$/, '/api/show'), {
         model: options.model,
       });
-      const numCtx = /num_ctx\s+(\d+)/.exec(String(info?.parameters ?? ""))?.[1];
+      const numCtx = /num_ctx\s+(\d+)/.exec(String(info?.parameters ?? ''))?.[1];
       if (numCtx) return Number(numCtx);
       if (!endpoint.isCloud) return FALLBACK_CONTEXT_SIZE;
       const lengthKey = Object.keys(info?.model_info ?? {}).find((name) =>
-        name.endsWith(".context_length"),
+        name.endsWith('.context_length'),
       );
       return positive(lengthKey && info.model_info[lengthKey]) ?? FALLBACK_CONTEXT_SIZE;
     }
 
-    const root = endpoint.url.replace(/(\/v1)?\/chat\/completions$/, "");
+    const root = endpoint.url.replace(/(\/v1)?\/chat\/completions$/, '');
     const props = await get(`${root}/props`).catch(() => null);
     const fromProps = positive(props?.default_generation_settings?.n_ctx);
     if (fromProps) return fromProps;
 
-    const list = await get(endpoint.url.replace(/\/chat\/completions$/, "/models"));
+    const list = await get(endpoint.url.replace(/\/chat\/completions$/, '/models'));
     const entries: any[] = Array.isArray(list?.data) ? list.data : [];
     const entry = entries.find((item) => item?.id === options.model) ?? entries[0];
     return (
@@ -199,7 +199,7 @@ function estimateMessage(message: ChatMessage): number {
 function findLargestToolResult(messages: ChatMessage[]): ChatMessage | null {
   let largest: ChatMessage | null = null;
   for (const message of messages) {
-    if (message.role === "tool" && (!largest || message.content.length > largest.content.length)) {
+    if (message.role === 'tool' && (!largest || message.content.length > largest.content.length)) {
       largest = message;
     }
   }

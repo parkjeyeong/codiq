@@ -1,5 +1,5 @@
-import type { ChatMessage, ToolCall } from "../types.js";
-import { resolveEndpoint, type ApiKind, type Endpoint } from "./endpoint.js";
+import type { ChatMessage, ToolCall } from '../types.js';
+import { resolveEndpoint, type ApiKind, type Endpoint } from './endpoint.js';
 
 export interface ToolDefinition {
   name: string;
@@ -59,10 +59,10 @@ const RETRY_DELAY_MS = 250;
 export async function streamChat(request: ChatRequest): Promise<ChatResult> {
   const endpoint = resolveEndpoint(request.baseUrl);
   const response = await openStream(endpoint, request);
-  if (!response.body) throw new Error("응답 스트림이 없습니다.");
+  if (!response.body) throw new Error('응답 스트림이 없습니다.');
 
-  let content = "";
-  let reasoning = "";
+  let content = '';
+  let reasoning = '';
   let usage: TokenUsage | undefined;
   const partials = new Map<number, PartialToolCall>();
 
@@ -73,17 +73,17 @@ export async function streamChat(request: ChatRequest): Promise<ChatResult> {
 
     usage = readUsage(data) ?? usage;
     const message =
-      endpoint.kind === "ollama"
+      endpoint.kind === 'ollama'
         ? data.message
         : (data.choices?.[0]?.delta ?? data.choices?.[0]?.message);
     if (!message) continue;
 
     const thought = message.thinking ?? message.reasoning_content ?? message.reasoning;
-    if (typeof thought === "string" && thought) {
+    if (typeof thought === 'string' && thought) {
       reasoning += thought;
       request.onReasoning?.(thought);
     }
-    if (typeof message.content === "string" && message.content) {
+    if (typeof message.content === 'string' && message.content) {
       content += message.content;
       request.onToken?.(message.content);
     }
@@ -102,7 +102,7 @@ export async function streamChat(request: ChatRequest): Promise<ChatResult> {
 
 /** 연결 실패와 5xx는 재시도한다. 응답을 받기 시작한 뒤에는 재시도하지 않는다. */
 async function openStream(endpoint: Endpoint, request: ChatRequest): Promise<Response> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (request.apiKey) headers.Authorization = `Bearer ${request.apiKey}`;
   const payload: Record<string, unknown> = {
     model: request.model,
@@ -111,13 +111,13 @@ async function openStream(endpoint: Endpoint, request: ChatRequest): Promise<Res
   };
   // OpenAI 호환 API는 도구 목록을 보여 주되 호출만 막을 수 있다. Ollama는 이 옵션이 없어 목록을 뺀다.
   const sendTools =
-    request.tools.length > 0 && !(request.disableTools && endpoint.kind === "ollama");
+    request.tools.length > 0 && !(request.disableTools && endpoint.kind === 'ollama');
   if (sendTools) {
-    payload.tools = request.tools.map((tool) => ({ type: "function", function: tool }));
-    if (request.disableTools) payload.tool_choice = "none";
+    payload.tools = request.tools.map((tool) => ({ type: 'function', function: tool }));
+    if (request.disableTools) payload.tool_choice = 'none';
   }
-  if (endpoint.kind === "openai") payload.stream_options = { include_usage: true };
-  if (endpoint.kind === "ollama" && !endpoint.isCloud && request.numCtx) {
+  if (endpoint.kind === 'openai') payload.stream_options = { include_usage: true };
+  if (endpoint.kind === 'ollama' && !endpoint.isCloud && request.numCtx) {
     payload.options = { num_ctx: request.numCtx };
   }
 
@@ -126,7 +126,7 @@ async function openStream(endpoint: Endpoint, request: ChatRequest): Promise<Res
     let response: Response | null = null;
     try {
       response = await fetch(endpoint.url, {
-        method: "POST",
+        method: 'POST',
         headers,
         body: JSON.stringify(payload),
         signal: request.signal,
@@ -156,13 +156,13 @@ async function openStream(endpoint: Endpoint, request: ChatRequest): Promise<Res
 }
 
 function readUsage(data: any): TokenUsage | undefined {
-  if (typeof data?.usage?.prompt_tokens === "number") {
+  if (typeof data?.usage?.prompt_tokens === 'number') {
     return {
       promptTokens: data.usage.prompt_tokens,
       completionTokens: Number(data.usage.completion_tokens) || 0,
     };
   }
-  if (typeof data?.prompt_eval_count === "number") {
+  if (typeof data?.prompt_eval_count === 'number') {
     return { promptTokens: data.prompt_eval_count, completionTokens: Number(data.eval_count) || 0 };
   }
   return undefined;
@@ -171,12 +171,12 @@ function readUsage(data: any): TokenUsage | undefined {
 /** Ollama의 줄 단위 JSON과 OpenAI 호환 API의 SSE(`data: {...}`)를 모두 읽는다. */
 async function* readEvents(body: AsyncIterable<Uint8Array>): AsyncGenerator<any> {
   const decoder = new TextDecoder();
-  let buffer = "";
+  let buffer = '';
 
   for await (const chunk of body) {
     buffer += decoder.decode(chunk, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
     for (const line of lines) yield* parseLine(line);
   }
   yield* parseLine(buffer + decoder.decode());
@@ -186,8 +186,8 @@ function* parseLine(line: string): Generator<any> {
   const trimmed = line.trim();
   if (!trimmed || /^(:|event:|id:|retry:)/.test(trimmed)) return;
 
-  const text = trimmed.replace(/^data:\s*/, "");
-  if (!text || text === "[DONE]") return;
+  const text = trimmed.replace(/^data:\s*/, '');
+  if (!text || text === '[DONE]') return;
   try {
     yield JSON.parse(text);
   } catch {
@@ -197,20 +197,20 @@ function* parseLine(line: string): Generator<any> {
 
 /** Ollama는 호출을 통째로, OpenAI 호환 API는 index별로 인자를 조각내어 보낸다. */
 function mergeToolCall(partials: Map<number, PartialToolCall>, call: any, kind: ApiKind): void {
-  const index = kind === "openai" && typeof call.index === "number" ? call.index : partials.size;
-  const partial = partials.get(index) ?? { name: "", arguments: "" };
+  const index = kind === 'openai' && typeof call.index === 'number' ? call.index : partials.size;
+  const partial = partials.get(index) ?? { name: '', arguments: '' };
   partials.set(index, partial);
 
   if (call.id) partial.id = call.id;
   if (call.function?.name) partial.name += call.function.name;
   const args = call.function?.arguments;
-  if (typeof args === "string") partial.arguments = `${partial.arguments}${args}`;
+  if (typeof args === 'string') partial.arguments = `${partial.arguments}${args}`;
   else if (args) partial.arguments = args;
 }
 
 function parseArguments(value: unknown): Record<string, unknown> | null {
   let parsed = value;
-  if (typeof value === "string") {
+  if (typeof value === 'string') {
     if (!value.trim()) return {};
     try {
       parsed = JSON.parse(value);
@@ -218,7 +218,7 @@ function parseArguments(value: unknown): Record<string, unknown> | null {
       return null;
     }
   }
-  return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
     ? (parsed as Record<string, unknown>)
     : null;
 }
@@ -226,7 +226,7 @@ function parseArguments(value: unknown): Record<string, unknown> | null {
 function toWireMessage(message: ChatMessage, kind: ApiKind): Record<string, unknown> {
   const { role, content, reasoning, toolCalls, toolCallId, toolName } = message;
 
-  if (kind === "ollama") {
+  if (kind === 'ollama') {
     return {
       role,
       content,
@@ -236,7 +236,7 @@ function toWireMessage(message: ChatMessage, kind: ApiKind): Record<string, unkn
           function: { name: call.name, arguments: call.arguments ?? {} },
         })),
       }),
-      ...(role === "tool" && { tool_name: toolName }),
+      ...(role === 'tool' && { tool_name: toolName }),
     };
   }
 
@@ -247,10 +247,10 @@ function toWireMessage(message: ChatMessage, kind: ApiKind): Record<string, unkn
     ...(toolCalls?.length && {
       tool_calls: toolCalls.map((call) => ({
         id: call.id,
-        type: "function",
+        type: 'function',
         function: { name: call.name, arguments: JSON.stringify(call.arguments ?? {}) },
       })),
     }),
-    ...(role === "tool" && { tool_call_id: toolCallId }),
+    ...(role === 'tool' && { tool_call_id: toolCallId }),
   };
 }

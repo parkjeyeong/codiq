@@ -1,8 +1,8 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { PACKAGE_NAME, VERSION } from "../version.js";
-import { CONFIG_DIR } from "./config.js";
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { PACKAGE_NAME, VERSION } from '../version.js';
+import { CONFIG_DIR } from './config.js';
 
-const REGISTRY_URL = "https://registry.npmjs.org";
+const REGISTRY_URL = 'https://registry.npmjs.org';
 const CACHE_PATH = `${CONFIG_DIR}/update-check.json`;
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 3_000;
@@ -36,9 +36,9 @@ export async function checkForUpdate(signal?: AbortSignal): Promise<UpdateInfo |
 
 async function readFreshCache(): Promise<string | null> {
   try {
-    const cache = JSON.parse(await readFile(CACHE_PATH, "utf8")) as UpdateCache;
+    const cache = JSON.parse(await readFile(CACHE_PATH, 'utf8')) as UpdateCache;
     const isFresh = Date.now() - cache.checkedAt < CHECK_INTERVAL_MS;
-    return isFresh && typeof cache.latest === "string" ? cache.latest : null;
+    return isFresh && typeof cache.latest === 'string' ? cache.latest : null;
   } catch {
     return null;
   }
@@ -47,16 +47,16 @@ async function readFreshCache(): Promise<string | null> {
 async function fetchLatestVersion(signal?: AbortSignal): Promise<string | null> {
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   const response = await fetch(`${REGISTRY_URL}/${PACKAGE_NAME}/latest`, {
-    headers: { Accept: "application/json" },
+    headers: { Accept: 'application/json' },
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   if (!response.ok) return null;
 
   const { version } = (await response.json()) as { version?: unknown };
-  if (typeof version !== "string") return null;
+  if (typeof version !== 'string') return null;
   const cache: UpdateCache = { checkedAt: Date.now(), latest: version };
   await mkdir(CONFIG_DIR, { recursive: true });
-  await writeFile(CACHE_PATH, JSON.stringify(cache), "utf8");
+  await writeFile(CACHE_PATH, JSON.stringify(cache), 'utf8');
   return version;
 }
 

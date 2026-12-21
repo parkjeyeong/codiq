@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn } from 'node:child_process';
 
 export const DEFAULT_COMMAND_TIMEOUT_SECONDS = 120;
 export const MAX_COMMAND_TIMEOUT_SECONDS = 600;
@@ -32,7 +32,7 @@ export function runShellCommand(
     Math.max(options.timeoutSeconds ?? DEFAULT_COMMAND_TIMEOUT_SECONDS, 1),
     MAX_COMMAND_TIMEOUT_SECONDS,
   );
-  const isWindows = process.platform === "win32";
+  const isWindows = process.platform === 'win32';
   const startedAt = Date.now();
 
   return new Promise((resolve, reject) => {
@@ -42,24 +42,24 @@ export function runShellCommand(
       shell: true,
       // 하위 프로세스를 한꺼번에 종료할 수 있도록 별도 프로세스 그룹으로 실행한다.
       detached: !isWindows,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
       env: {
         ...process.env,
         // 페이저나 감시 모드, 대화형 질문 때문에 멈추지 않게 한다.
-        CI: process.env.CI ?? "1",
-        PAGER: "cat",
-        GIT_PAGER: "cat",
-        GIT_TERMINAL_PROMPT: "0",
+        CI: process.env.CI ?? '1',
+        PAGER: 'cat',
+        GIT_PAGER: 'cat',
+        GIT_TERMINAL_PROMPT: '0',
       },
     });
 
-    let output = "";
+    let output = '';
     let dropped = 0;
     let timedOut = false;
     let killTimer: NodeJS.Timeout | undefined;
     const append = (chunk: Buffer) => {
-      output += chunk.toString("utf8");
+      output += chunk.toString('utf8');
       if (output.length > MAX_BUFFER_CHARS) {
         // 앞부분은 남기고 그 뒤를 버려, 끝부분이 계속 들어올 자리를 만든다.
         const cut = output.length - MAX_BUFFER_CHARS / 2;
@@ -67,13 +67,13 @@ export function runShellCommand(
         output = output.slice(0, HEAD_CHARS) + output.slice(cut);
       }
     };
-    child.stdout.on("data", append);
-    child.stderr.on("data", append);
+    child.stdout.on('data', append);
+    child.stderr.on('data', append);
 
     const kill = () => {
       if (child.exitCode !== null || child.signalCode !== null) return;
-      killTree(child.pid, "SIGTERM", isWindows, child);
-      killTimer = setTimeout(() => killTree(child.pid, "SIGKILL", isWindows, child), KILL_GRACE_MS);
+      killTree(child.pid, 'SIGTERM', isWindows, child);
+      killTimer = setTimeout(() => killTree(child.pid, 'SIGKILL', isWindows, child), KILL_GRACE_MS);
       killTimer.unref();
     };
     const timer = setTimeout(() => {
@@ -81,19 +81,19 @@ export function runShellCommand(
       kill();
     }, timeoutSeconds * 1000);
     const onAbort = () => kill();
-    options.signal?.addEventListener("abort", onAbort, { once: true });
+    options.signal?.addEventListener('abort', onAbort, { once: true });
 
     const finish = () => {
       clearTimeout(timer);
       if (killTimer) clearTimeout(killTimer);
-      options.signal?.removeEventListener("abort", onAbort);
+      options.signal?.removeEventListener('abort', onAbort);
     };
 
-    child.on("error", (error) => {
+    child.on('error', (error) => {
       finish();
       reject(error);
     });
-    child.on("close", (code) => {
+    child.on('close', (code) => {
       finish();
       if (options.signal?.aborted) {
         reject(options.signal.reason);
@@ -116,13 +116,13 @@ export function formatCommandResult(result: CommandResult, timeoutSeconds: numbe
   const status = result.timedOut
     ? `시간 초과(${timeoutSeconds}초)로 종료했습니다. 끝나지 않는 명령(서버, 감시 모드 등)은 실행하지 마세요.`
     : result.exitCode === null
-      ? "신호로 종료되었습니다."
+      ? '신호로 종료되었습니다.'
       : `종료 코드 ${result.exitCode}`;
   return [
     `$ ${result.command}`,
     `${status} (${seconds}초)`,
-    result.output.trim() ? `출력:\n${result.output.trimEnd()}` : "(출력 없음)",
-  ].join("\n");
+    result.output.trim() ? `출력:\n${result.output.trimEnd()}` : '(출력 없음)',
+  ].join('\n');
 }
 
 function killTree(
@@ -135,7 +135,7 @@ function killTree(
   try {
     if (isWindows) {
       // Windows에는 프로세스 그룹 신호가 없으므로 taskkill로 하위 프로세스까지 종료한다.
-      spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+      spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
     } else {
       process.kill(-pid, signal);
     }
@@ -152,16 +152,16 @@ function shorten(text: string, alreadyDropped: number): string {
   if (text.length <= MAX_OUTPUT_CHARS && alreadyDropped === 0) return text;
   const tail = MAX_OUTPUT_CHARS - HEAD_CHARS;
   const omitted = Math.max(text.length - MAX_OUTPUT_CHARS, 0) + alreadyDropped;
-  return `${text.slice(0, HEAD_CHARS)}\n... (중간 ${omitted.toLocaleString("en-US")}자 생략) ...\n${text.slice(-tail)}`;
+  return `${text.slice(0, HEAD_CHARS)}\n... (중간 ${omitted.toLocaleString('en-US')}자 생략) ...\n${text.slice(-tail)}`;
 }
 
 function stripAnsi(text: string): string {
   // 색상 코드와 진행 표시줄의 줄 덮어쓰기(\r)를 정리해 읽을 수 있는 텍스트만 남긴다.
   return text
-    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
-    .replace(/\x1b\][^\x07]*(\x07|\x1b\\)/g, "")
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((line) => line.slice(line.lastIndexOf("\r") + 1))
-    .join("\n");
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1b\][^\x07]*(\x07|\x1b\\)/g, '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => line.slice(line.lastIndexOf('\r') + 1))
+    .join('\n');
 }

@@ -1,6 +1,6 @@
-import { readFile, unlink, writeFile } from "node:fs/promises";
-import { buildDiff, type FileDiff } from "./diff.js";
-import { isNotFound } from "./paths.js";
+import { readFile, unlink, writeFile } from 'node:fs/promises';
+import { buildDiff, type FileDiff } from './diff.js';
+import { isNotFound } from './paths.js';
 
 /** codiq가 실제로 반영한 파일 변경. /undo와 /diff에 쓴다. */
 export interface AppliedEdit {
@@ -14,7 +14,7 @@ export interface AppliedEdit {
 
 export interface RevertResult {
   path: string;
-  outcome: "restored" | "deleted" | "conflict" | "failed";
+  outcome: 'restored' | 'deleted' | 'conflict' | 'failed';
   detail?: string;
 }
 
@@ -34,23 +34,23 @@ export async function revertEdits(edits: AppliedEdit[]): Promise<RevertResult[]>
         skipped.add(edit.absolutePath);
         results.push({
           path: edit.path,
-          outcome: "conflict",
-          detail: current === null ? "파일이 삭제되었습니다" : "그 뒤에 내용이 바뀌었습니다",
+          outcome: 'conflict',
+          detail: current === null ? '파일이 삭제되었습니다' : '그 뒤에 내용이 바뀌었습니다',
         });
         continue;
       }
       if (edit.before === null) {
         await unlink(edit.absolutePath);
-        results.push({ path: edit.path, outcome: "deleted" });
+        results.push({ path: edit.path, outcome: 'deleted' });
       } else {
-        await writeFile(edit.absolutePath, edit.before, "utf8");
-        results.push({ path: edit.path, outcome: "restored" });
+        await writeFile(edit.absolutePath, edit.before, 'utf8');
+        results.push({ path: edit.path, outcome: 'restored' });
       }
     } catch (error) {
       skipped.add(edit.absolutePath);
       results.push({
         path: edit.path,
-        outcome: "failed",
+        outcome: 'failed',
         detail: error instanceof Error ? error.message : String(error),
       });
     }
@@ -63,7 +63,7 @@ export async function revertEdits(edits: AppliedEdit[]): Promise<RevertResult[]>
 
 export interface SessionFileDiff {
   path: string;
-  status: "created" | "modified" | "deleted";
+  status: 'created' | 'modified' | 'deleted';
   diff: FileDiff;
 }
 
@@ -82,8 +82,8 @@ export async function diffSession(edits: AppliedEdit[]): Promise<SessionFileDiff
     if (current === before) continue;
     diffs.push({
       path,
-      status: before === null ? "created" : current === null ? "deleted" : "modified",
-      diff: buildDiff(before ?? "", current ?? ""),
+      status: before === null ? 'created' : current === null ? 'deleted' : 'modified',
+      diff: buildDiff(before ?? '', current ?? ''),
     });
   }
   return diffs;
@@ -91,7 +91,7 @@ export async function diffSession(edits: AppliedEdit[]): Promise<SessionFileDiff
 
 async function readIfExists(file: string): Promise<string | null> {
   try {
-    return await readFile(file, "utf8");
+    return await readFile(file, 'utf8');
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;

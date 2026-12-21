@@ -1,11 +1,11 @@
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-import { resolveEndpoint } from "./endpoint.js";
-import { isNotFound } from "./paths.js";
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { resolveEndpoint } from './endpoint.js';
+import { isNotFound } from './paths.js';
 
-export const CONFIG_DIR = path.join(os.homedir(), ".codiq");
-const CONFIG_PATH = path.join(CONFIG_DIR, "config.json");
+export const CONFIG_DIR = path.join(os.homedir(), '.codiq');
+const CONFIG_PATH = path.join(CONFIG_DIR, 'config.json');
 
 export interface StoredConfig {
   ollamaApiKey?: string;
@@ -38,14 +38,14 @@ export async function resolveApiKey(baseUrl: string): Promise<string | null> {
 
   const enteredKey = await promptForApiKey();
   await updateConfig({ ollamaApiKey: enteredKey });
-  console.log("Ollama Cloud API Key 설정이 완료되었습니다.");
+  console.log('Ollama Cloud API Key 설정이 완료되었습니다.');
   return enteredKey;
 }
 
 export async function readConfig(): Promise<StoredConfig> {
   let raw: string;
   try {
-    raw = await readFile(CONFIG_PATH, "utf8");
+    raw = await readFile(CONFIG_PATH, 'utf8');
   } catch (error) {
     if (isNotFound(error)) return {};
     throw error;
@@ -62,7 +62,7 @@ export async function readConfig(): Promise<StoredConfig> {
 export async function updateConfig(changes: StoredConfig): Promise<void> {
   const config = { ...(await readConfig()), ...changes };
   await mkdir(CONFIG_DIR, { recursive: true });
-  await writeFile(CONFIG_PATH, JSON.stringify(config, null, 2), { encoding: "utf8", mode: 0o600 });
+  await writeFile(CONFIG_PATH, JSON.stringify(config, null, 2), { encoding: 'utf8', mode: 0o600 });
   // mode는 새 파일에만 적용되므로 기존 파일의 권한도 맞춘다.
   await chmod(CONFIG_PATH, 0o600);
 }
@@ -70,16 +70,16 @@ export async function updateConfig(changes: StoredConfig): Promise<void> {
 async function promptForApiKey(): Promise<string> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     throw new Error(
-      "Ollama Cloud API Key가 설정되지 않았고 입력을 받을 수 있는 터미널이 없습니다.",
+      'Ollama Cloud API Key가 설정되지 않았고 입력을 받을 수 있는 터미널이 없습니다.',
     );
   }
 
-  console.log("Ollama Cloud API Key가 설정되지 않았습니다.");
-  console.log("최초 1회만 입력하면 사용자 설정에 저장해 재사용합니다.");
+  console.log('Ollama Cloud API Key가 설정되지 않았습니다.');
+  console.log('최초 1회만 입력하면 사용자 설정에 저장해 재사용합니다.');
 
-  const apiKey = await readHiddenInput("Ollama Cloud API Key: ");
+  const apiKey = await readHiddenInput('Ollama Cloud API Key: ');
   if (!apiKey.trim()) {
-    throw new Error("Ollama Cloud API Key가 비어 있습니다.");
+    throw new Error('Ollama Cloud API Key가 비어 있습니다.');
   }
   return apiKey.trim();
 }
@@ -90,46 +90,46 @@ async function readHiddenInput(prompt: string): Promise<string> {
     const stdin = process.stdin;
     const stdout = process.stdout;
     const wasRaw = stdin.isRaw;
-    let value = "";
+    let value = '';
 
     const cleanup = () => {
-      stdin.off("data", onData);
+      stdin.off('data', onData);
       if (stdin.isTTY) stdin.setRawMode(wasRaw ?? false);
       stdin.pause();
-      stdout.write("\n");
+      stdout.write('\n');
     };
 
     const onData = (chunk: string) => {
       // Ctrl+C
-      if (chunk === "\u0003") {
+      if (chunk === '\u0003') {
         cleanup();
-        reject(new Error("입력이 취소되었습니다."));
+        reject(new Error('입력이 취소되었습니다.'));
         return;
       }
 
-      if (chunk === "\r" || chunk === "\n") {
+      if (chunk === '\r' || chunk === '\n') {
         cleanup();
         resolve(value);
         return;
       }
 
       // Backspace
-      if (chunk === "\u007f") {
+      if (chunk === '\u007f') {
         if (value.length > 0) {
           value = value.slice(0, -1);
-          stdout.write("\b \b");
+          stdout.write('\b \b');
         }
         return;
       }
 
       value += chunk;
-      stdout.write("*");
+      stdout.write('*');
     };
 
     stdout.write(prompt);
-    stdin.setEncoding("utf8");
+    stdin.setEncoding('utf8');
     if (stdin.isTTY) stdin.setRawMode(true);
     stdin.resume();
-    stdin.on("data", onData);
+    stdin.on('data', onData);
   });
 }
