@@ -51,6 +51,14 @@ codiq config --reset   # Ollama Cloud 기본값으로 되돌리기
 - 모델과 서버가 **tool calling** 을 지원해야 합니다.
 - 저장된 Ollama Cloud Key 와 `OLLAMA_API_KEY` 는 `https://ollama.com` 이외의 서버로 보내지 않습니다.
 
+### 대화 중 기능
+
+- **파일 변경 승인**: 모델이 파일을 만들거나 고치기 전에 변경 내용을 보여주고 승인을 받습니다. `y` 적용, `n` 거부, `a` 이번 요청의 나머지 변경은 모두 적용입니다.
+- **답변 중단**: 답변 중에 `Esc` 를 누르면 앱을 끄지 않고 답변만 멈춥니다.
+- **파일 검색**: 모델이 파일 이름(`list_files`)과 코드 내용(`search_code`)으로 관련 코드를 찾습니다. git 저장소에서는 `.gitignore` 에 있는 파일을 제외합니다.
+- **컨텍스트 관리**: 하단에 컨텍스트 사용량(`ctx 9.1K/32K`)을 보여주고, 한도에 가까워지면 오래된 파일 내용과 대화부터 자동으로 정리합니다. 컨텍스트 크기는 서버에서 자동으로 알아내며, 알 수 없으면 8K로 가정합니다. 직접 지정하려면 `codiq config --context-size 32768` 을 사용하세요.
+- `.env` 파일은 읽거나 검색하지 않습니다.
+
 ### 주요 명령어
 
 | 명령어            | 설명                                                               |
@@ -59,9 +67,18 @@ codiq config --reset   # Ollama Cloud 기본값으로 되돌리기
 | `codiq`           | 현재 디렉터리의 컨텍스트를 기반으로 Prompt/Response 를 수행합니다. |
 | `codiq --help`    | 옵션 및 사용법을 보여줍니다.                                       |
 
+## 업데이트
+
+실행할 때 npm 에 새 버전이 있는지 하루에 한 번 확인하고, 새 버전이 있으면 화면 위쪽에 설치 명령어를 보여줍니다.
+
+```bash
+npm i -g @fullkkk/codiq@latest
+```
+
 ## 환경 변수
 
 - `CODIQ_API_KEY` : Ollama Cloud 가 아닌 서버에 API Key 가 필요할 때 사용합니다.
+- `CODIQ_NO_UPDATE_CHECK` : `1` 로 지정하면 업데이트 확인을 하지 않습니다.
 - `OLLAMA_API_KEY` : Ollama Cloud API Key 를 환경 변수로 선언하면, 상호작용 시 입력 없이 바로 사용할 수 있습니다.
 
 ## 프로젝트 구조에서 활용

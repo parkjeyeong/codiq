@@ -1,6 +1,6 @@
 {
   "name": "@fullkkk/codiq",
-  "version": "0.0.15",
+  "version": "0.0.16",
   "type": "module",
   "main": "./dist/index.js",
   "bin": {
@@ -8,7 +8,6 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/test.mjs",
     "build": "npm run typecheck && node scripts/build.mjs",
     "prepublishOnly": "npm run build",
     "dev": "node scripts/build.mjs && node dist/index.js",

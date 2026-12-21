@@ -23,13 +23,13 @@ export async function runSetup(): Promise<void> {
     "로컬 또는 직접 운영하는 서버 (llama.cpp, Ollama, LM Studio, vLLM 등)",
   ]);
   if (server === 0) {
-    await updateConfig({ baseUrl: undefined, model: undefined });
+    await updateConfig({ baseUrl: undefined, model: undefined, contextSize: undefined });
     return;
   }
 
   const { baseUrl, models } = await askServer();
   const model = await askModel(models);
-  await updateConfig({ baseUrl, model });
+  await updateConfig({ baseUrl, model, contextSize: undefined });
   console.log("설정을 저장했습니다. `codiq setup`으로 다시 바꿀 수 있습니다.");
 }
 

@@ -4,13 +4,15 @@ import path from "node:path";
 import { resolveEndpoint } from "./endpoint.js";
 import { isNotFound } from "./paths.js";
 
-const CONFIG_DIR = path.join(os.homedir(), ".codiq");
+export const CONFIG_DIR = path.join(os.homedir(), ".codiq");
 const CONFIG_PATH = path.join(CONFIG_DIR, "config.json");
 
 export interface StoredConfig {
   ollamaApiKey?: string;
   baseUrl?: string;
   model?: string;
+  /** 컨텍스트 크기(토큰). 없으면 서버에 물어 알아낸다. */
+  contextSize?: number;
 }
 
 /** 저장된 Key만 지우고 서버 주소와 모델은 남긴다. 저장된 Key가 없으면 false를 반환한다. */

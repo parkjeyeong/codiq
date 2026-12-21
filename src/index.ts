@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { Command } from "commander";
+import { Command, InvalidArgumentError } from "commander";
 import { render } from "ink";
 import React from "react";
 import "dotenv/config";
@@ -43,17 +43,32 @@ program
   .description("기본으로 사용할 서버 주소와 모델을 저장하거나 확인합니다.")
   .option("-m, --model <model>", "기본 모델명")
   .option("-u, --base-url <url>", "기본 API URL")
-  .option("--reset", "저장된 서버 주소와 모델을 지우고 기본값으로 되돌립니다.")
-  .action(async (options: { model?: string; baseUrl?: string; reset?: boolean }) => {
-    if (options.baseUrl) resolveEndpoint(options.baseUrl);
-    if (options.reset) await updateConfig({ baseUrl: undefined, model: undefined });
-    if (options.baseUrl) await updateConfig({ baseUrl: options.baseUrl });
-    if (options.model) await updateConfig({ model: options.model });
+  .option("--context-size <tokens>", "컨텍스트 크기(토큰). 0이면 자동 감지", parseTokenCount)
+  .option("--reset", "저장된 서버 주소, 모델, 컨텍스트 크기를 지우고 기본값으로 되돌립니다.")
+  .action(
+    async (options: {
+      model?: string;
+      baseUrl?: string;
+      contextSize?: number;
+      reset?: boolean;
+    }) => {
+      if (options.baseUrl) resolveEndpoint(options.baseUrl);
+      if (options.reset) {
+        await updateConfig({ baseUrl: undefined, model: undefined, contextSize: undefined });
+      }
+      // 서버를 바꾸면 이전 서버의 컨텍스트 크기는 맞지 않으므로 자동 감지로 되돌린다.
+      if (options.baseUrl) await updateConfig({ baseUrl: options.baseUrl, contextSize: undefined });
+      if (options.model) await updateConfig({ model: options.model });
+      if (options.contextSize !== undefined) {
+        await updateConfig({ contextSize: options.contextSize || undefined });
+      }
 
-    const config = await readConfig();
-    console.log(`base-url: ${config.baseUrl ?? `${DEFAULT_BASE_URL} (기본값)`}`);
-    console.log(`model: ${config.model ?? `${DEFAULT_MODEL} (기본값)`}`);
-  });
+      const config = await readConfig();
+      console.log(`base-url: ${config.baseUrl ?? `${DEFAULT_BASE_URL} (기본값)`}`);
+      console.log(`model: ${config.model ?? `${DEFAULT_MODEL} (기본값)`}`);
+      console.log(`context-size: ${config.contextSize ?? "자동 감지"}`);
+    },
+  );
 
 program
   .name("codiq")
@@ -64,6 +79,11 @@ program
   .option("-m, --model <model>", `모델명 (기본값: 저장된 설정 또는 ${DEFAULT_MODEL})`)
   .option("-u, --base-url <url>", `API URL (기본값: 저장된 설정 또는 ${DEFAULT_BASE_URL})`)
   .option("-s, --system <text>", "System 프롬프트", DEFAULT_SYSTEM_PROMPT)
+  .option(
+    "--context-size <tokens>",
+    "컨텍스트 크기(토큰). 기본값: 저장된 설정 또는 자동 감지",
+    parseTokenCount,
+  )
   .option("--stream", "스트리밍 출력", true)
   .action(async (flags: Partial<CliOptions> & Pick<CliOptions, "system" | "stream">) => {
     let config = await readConfig();
@@ -75,6 +95,7 @@ program
       ...flags,
       model: flags.model ?? config.model ?? DEFAULT_MODEL,
       baseUrl: flags.baseUrl ?? config.baseUrl ?? DEFAULT_BASE_URL,
+      contextSize: flags.contextSize || config.contextSize,
     };
     startApp(await resolveApiKey(options.baseUrl), options);
   });
@@ -84,6 +105,14 @@ try {
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;
+}
+
+function parseTokenCount(value: string): number {
+  const tokens = Number(value);
+  if (!Number.isInteger(tokens) || tokens < 0 || (tokens > 0 && tokens < 1024)) {
+    throw new InvalidArgumentError("1024 이상의 정수(자동 감지는 0)를 입력하세요.");
+  }
+  return tokens;
 }
 
 function startApp(apiKey: string | null, options: CliOptions): void {

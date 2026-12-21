@@ -14,6 +14,10 @@ export interface ChatRequest {
   model: string;
   messages: ChatMessage[];
   tools: ToolDefinition[];
+  /** true면 도구를 호출하지 못하게 해 답변만 받는다. */
+  disableTools?: boolean;
+  /** 로컬 Ollama에 지정할 컨텍스트 크기 */
+  numCtx?: number;
   signal?: AbortSignal;
   onToken?: (token: string) => void;
 }
@@ -22,6 +26,13 @@ export interface ChatResult {
   content: string;
   reasoning: string;
   toolCalls: ToolCall[];
+  /** 서버가 알려준 토큰 사용량 */
+  usage?: TokenUsage;
+}
+
+export interface TokenUsage {
+  promptTokens: number;
+  completionTokens: number;
 }
 
 export class HttpError extends Error {
@@ -50,6 +61,7 @@ export async function streamChat(request: ChatRequest): Promise<ChatResult> {
 
   let content = "";
   let reasoning = "";
+  let usage: TokenUsage | undefined;
   const partials = new Map<number, PartialToolCall>();
 
   for await (const data of readEvents(response.body)) {
@@ -57,6 +69,7 @@ export async function streamChat(request: ChatRequest): Promise<ChatResult> {
       throw new Error(`모델 서버 오류: ${data.error.message ?? JSON.stringify(data.error)}`);
     }
 
+    usage = readUsage(data) ?? usage;
     const message =
       endpoint.kind === "ollama"
         ? data.message
@@ -79,19 +92,29 @@ export async function streamChat(request: ChatRequest): Promise<ChatResult> {
     name: partial.name,
     arguments: parseArguments(partial.arguments),
   }));
-  return { content, reasoning, toolCalls };
+  return { content, reasoning, toolCalls, usage };
 }
 
 /** 연결 실패와 5xx는 재시도한다. 응답을 받기 시작한 뒤에는 재시도하지 않는다. */
 async function openStream(endpoint: Endpoint, request: ChatRequest): Promise<Response> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (request.apiKey) headers.Authorization = `Bearer ${request.apiKey}`;
-  const body = JSON.stringify({
+  const payload: Record<string, unknown> = {
     model: request.model,
     messages: request.messages.map((message) => toWireMessage(message, endpoint.kind)),
-    tools: request.tools.map((tool) => ({ type: "function", function: tool })),
     stream: true,
-  });
+  };
+  // OpenAI 호환 API는 도구 목록을 보여 주되 호출만 막을 수 있다. Ollama는 이 옵션이 없어 목록을 뺀다.
+  const sendTools =
+    request.tools.length > 0 && !(request.disableTools && endpoint.kind === "ollama");
+  if (sendTools) {
+    payload.tools = request.tools.map((tool) => ({ type: "function", function: tool }));
+    if (request.disableTools) payload.tool_choice = "none";
+  }
+  if (endpoint.kind === "openai") payload.stream_options = { include_usage: true };
+  if (endpoint.kind === "ollama" && !endpoint.isCloud && request.numCtx) {
+    payload.options = { num_ctx: request.numCtx };
+  }
 
   for (let attempt = 0; ; attempt += 1) {
     const canRetry = attempt < MAX_RETRIES;
@@ -100,7 +123,7 @@ async function openStream(endpoint: Endpoint, request: ChatRequest): Promise<Res
       response = await fetch(endpoint.url, {
         method: "POST",
         headers,
-        body,
+        body: JSON.stringify(payload),
         signal: request.signal,
       });
     } catch (error) {
@@ -116,10 +139,28 @@ async function openStream(endpoint: Endpoint, request: ChatRequest): Promise<Res
     if (response?.ok) return response;
     if (response) {
       const errorText = await response.text();
+      // stream_options를 모르는 서버도 있으므로 한 번은 빼고 다시 보낸다.
+      if (response.status === 400 && payload.stream_options && /stream_options/.test(errorText)) {
+        delete payload.stream_options;
+        continue;
+      }
       if (response.status < 500 || !canRetry) throw new HttpError(response.status, errorText);
     }
     await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS * (attempt + 1)));
   }
+}
+
+function readUsage(data: any): TokenUsage | undefined {
+  if (typeof data?.usage?.prompt_tokens === "number") {
+    return {
+      promptTokens: data.usage.prompt_tokens,
+      completionTokens: Number(data.usage.completion_tokens) || 0,
+    };
+  }
+  if (typeof data?.prompt_eval_count === "number") {
+    return { promptTokens: data.prompt_eval_count, completionTokens: Number(data.eval_count) || 0 };
+  }
+  return undefined;
 }
 
 /** Ollama의 줄 단위 JSON과 OpenAI 호환 API의 SSE(`data: {...}`)를 모두 읽는다. */
