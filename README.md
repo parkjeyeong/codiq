@@ -27,8 +27,14 @@ Codiq는 터미널에서 프로젝트 폴더를 그대로 열어 두고 대화�
 ## 설치
 
 ```bash
-npm i -g @fullkkk/codiq
+npm i -g codiq-cli
 ```
+
+> 예전 패키지 `@fullkkk/codiq` 를 배포하던 npm 계정에 접근할 수 없게 되어, 새 계정에서 `codiq-cli` 라는 이름으로 배포합니다. `@fullkkk/codiq` 는 더 이상 업데이트되지 않습니다. 예전 패키지가 설치되어 있으면 `codiq` 명령이 겹쳐 설치에 실패하므로 먼저 지워 주세요. 설정(`~/.codiq`)은 그대로 이어집니다.
+>
+> ```bash
+> npm uninstall -g @fullkkk/codiq
+> ```
 
 ## 시작하기
 
@@ -65,9 +71,7 @@ codiq --base-url http://localhost:8080 --model qwen3
 - 주소가 `/api/chat` 으로 끝나면 Ollama API, 그 외에는 OpenAI 호환 API로 호출합니다. 경로가 없거나 `/v1` 로 끝나면 `/v1/chat/completions` 를 자동으로 붙입니다.
 - 컨텍스트 크기는 서버에서 자동으로 알아냅니다. 알 수 없으면 8K로 가정하며, 직접 지정하려면 `codiq config --context-size 32768` 을 사용하세요.
 
-## 대화 화면
-
-### 명령어
+## 명령어
 
 입력창에 `/` 를 치면 실행할 수 있는 명령 목록이 나옵니다. `↑` `↓` 로 고르고 `Enter` 로 실행하거나, 이름을 직접 입력해도 됩니다. `Tab` 은 이름을 완성하고, `Esc` 는 목록을 닫습니다.
 
@@ -83,7 +87,7 @@ codiq --base-url http://localhost:8080 --model qwen3
 
 `/undo` 는 되돌리기 전에 파일이 codiq가 바꾼 상태 그대로인지 확인하고, 그 뒤에 직접 고친 파일은 덮어쓰지 않고 건너뜁니다. 변경 기록은 codiq를 켜 둔 동안만 유지되며, 모델이 실행한 명령으로 바뀐 파일은 되돌리지 않습니다.
 
-### 입력
+## 입력
 
 | 키                                       | 동작                                                          |
 | ---------------------------------------- | ------------------------------------------------------------- |
@@ -98,7 +102,8 @@ codiq --base-url http://localhost:8080 --model qwen3
 
 여러 줄을 붙여넣으면 전송하지 않고 그대로 입력됩니다. 이전 입력은 켜 둔 동안만 기억합니다.
 
-#### Shift+Enter 설정
+<details>
+<summary><b>Shift+Enter 설정</b></summary>
 
 대부분의 터미널은 Shift+Enter를 Enter와 같은 신호로 보내기 때문에, 그대로 누르면 줄바꿈 대신 전송됩니다. 터미널에서 Shift+Enter가 `ESC [13;2u` 를 보내도록 한 번 설정하세요. kitty 키보드 프로토콜이나 xterm modifyOtherKeys를 쓰는 터미널은 설정 없이 동작합니다.
 
@@ -122,6 +127,8 @@ codiq --base-url http://localhost:8080 --model qwen3
 **iTerm2**: Settings → Profiles → Keys → Key Mappings → `+` → Shift+Enter, "Send Escape Sequence", `[13;2u`.
 
 설정한 Shift+Enter는 다른 프로그램에서도 같은 신호를 보냅니다. 대부분의 셸과 편집기는 이를 무시하거나 Enter로 처리하지만, 문제가 생기면 설정을 지우고 `Ctrl+J` 를 사용하세요.
+
+</details>
 
 ## 프로젝트 지침 (CODIQ.md)
 

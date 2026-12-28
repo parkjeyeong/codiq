@@ -1,6 +1,6 @@
 {
-  "name": "@fullkkk/codiq",
-  "version": "0.0.16",
+  "name": "codiq-cli",
+  "version": "0.1.1",
   "type": "module",
   "main": "./dist/index.js",
   "bin": {
