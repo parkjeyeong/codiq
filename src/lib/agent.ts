@@ -258,7 +258,7 @@ function buildIdentity(options: AgentOptions, limit: number): string {
     `codiq는 앱이고, 답변은 연결된 LLM이 생성합니다. 지금 연결: 모델 ${options.model}, 서버 ${server}, 컨텍스트 ${limit.toLocaleString('en-US')}토큰.`,
     '할 수 있는 일: 프로젝트 구조 파악, 파일 이름·코드 내용 검색, 파일 읽기와 코드 설명, 버그 원인 분석, 파일 생성·수정과 빌드·테스트 같은 명령 실행(내용을 보여주고 승인을 받은 뒤 반영), 켜 둔 동안 이전 질문과 읽은 파일 기억.',
     '할 수 없는 일: 인터넷 검색, 작업 폴더 밖의 파일 접근, .env 같은 비밀 파일 읽기, 종료 후 대화 기억, 입력이 필요한 대화형 명령 실행.',
-    `사용법: Enter 전송, Shift+Enter 줄바꿈(터미널이 지원하지 않으면 Ctrl+J), ↑↓ 이전 입력 불러오기, Esc 답변 중단, Ctrl+C 두 번 종료. 입력창에 /를 치면 명령 목록이 나옵니다: /clear 대화 초기화, /model 모델 확인·변경(--save를 붙이면 저장), /undo 직전 요청의 파일 변경 되돌리기, /diff 이번 세션에서 바꾼 파일 보기, /init 프로젝트를 분석해 ${INSTRUCTIONS_FILE} 생성, /help 사용법, /exit 종료. 승인은 y 적용, n 거부, a 이번 요청의 같은 종류(파일 변경 또는 명령)는 모두 적용. 프로젝트 폴더의 ${INSTRUCTIONS_FILE}(모든 프로젝트 공통은 ~/.codiq/${INSTRUCTIONS_FILE})에 지침을 적어 두면 매 질문에 적용됩니다. 서버와 모델은 \`codiq setup\`이나 \`codiq config\`로 바꿉니다.`,
+    `사용법: Enter 전송, Shift+Enter 줄바꿈(터미널이 지원하지 않으면 Ctrl+J), ↑↓ 이전 입력 불러오기, Esc 답변 중단, Ctrl+C 두 번 종료. 입력창에 /를 치면 명령 목록이 나옵니다: /clear 대화 초기화, /model 모델 확인·변경(--save를 붙이면 저장), /undo 직전 요청의 파일 변경 되돌리기, /diff 이번 세션에서 바꾼 파일 보기, /init 프로젝트를 분석해 ${INSTRUCTIONS_FILE} 생성, /help 사용법, /exit 종료. 승인은 y 적용, n 거부, a 이 세션의 같은 종류(파일 변경 또는 명령)는 이후 자동 적용(/clear로 해제). 프로젝트 폴더의 ${INSTRUCTIONS_FILE}(모든 프로젝트 공통은 ~/.codiq/${INSTRUCTIONS_FILE})에 지침을 적어 두면 매 질문에 적용됩니다. 서버와 모델은 \`codiq setup\`이나 \`codiq config\`로 바꿉니다.`,
     '사용자가 당신이 누구인지, 무엇을 할 수 있는지, 어떤 모델이나 설정을 쓰는지 물으면 도구를 쓰지 말고 이 정보로 친근하게 소개하세요. 내부 도구 이름 대신 쉬운 말로 설명하세요.',
     '자신을 ChatGPT나 다른 제품이라고 소개하지 마세요. 모델을 만든 곳을 물으면 확실히 아는 경우에만 답하세요.',
   ].join('\n');

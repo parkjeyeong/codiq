@@ -7,7 +7,7 @@ export interface SlashCommand {
 }
 
 export const SLASH_COMMANDS: SlashCommand[] = [
-  { name: 'clear', description: '대화 내용을 지우고 새로 시작합니다' },
+  { name: 'clear', description: '대화 내용과 자동 승인을 지우고 새로 시작합니다' },
   {
     name: 'model',
     description: '모델을 확인하거나 바꿉니다. --save를 붙이면 기본값으로 저장합니다',

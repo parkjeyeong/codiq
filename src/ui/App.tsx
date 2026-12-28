@@ -37,8 +37,8 @@ const INIT_PROMPT = `이 프로젝트를 분석해서 작업 디렉터리에 ${I
 /** 이 시간 안에 Ctrl+C를 한 번 더 누르면 종료한다. */
 const EXIT_CONFIRM_MS = 1000;
 const EXIT_HINT = 'Ctrl+C를 한 번 더 누르면 종료합니다.';
-const FILE_APPROVAL_HELP = 'y 적용 | n 거부 | a 이번 요청의 파일 변경은 모두 적용 | Esc 중단';
-const COMMAND_APPROVAL_HELP = 'y 실행 | n 거부 | a 이번 요청의 명령은 모두 실행 | Esc 중단';
+const FILE_APPROVAL_HELP = 'y 적용 | n 거부 | a 이 세션의 파일 변경은 모두 적용 | Esc 중단';
+const COMMAND_APPROVAL_HELP = 'y 실행 | n 거부 | a 이 세션의 명령은 모두 실행 | Esc 중단';
 /** 명령 결과에서 화면에 보여줄 마지막 줄 수. 전체 출력은 모델에 전달된다. */
 const COMMAND_OUTPUT_LINES = 12;
 const VERSION_LABEL = `v${VERSION}`;
@@ -119,8 +119,12 @@ export function App({ apiKey, options }: AppProps) {
   const splitRef = useRef<SplitState>(createSplitState());
   const [approval, setApproval] = useState<PendingApproval | null>(null);
   const approvalRef = useRef<PendingApproval | null>(null);
-  /** a를 누르면 이번 요청에서 같은 종류의 승인을 더 묻지 않는다. 파일 변경과 명령은 따로 정한다. */
+  /**
+   * a를 누르면 codiq를 끄거나 /clear 하기 전까지 같은 종류의 승인을 더 묻지 않는다.
+   * 파일 변경과 명령은 따로 정한다. 상태줄에 보여 주려고 state에도 같은 값을 둔다.
+   */
   const autoApproveRef = useRef({ file: false, command: false });
+  const [autoApprove, setAutoApprove] = useState(autoApproveRef.current);
   const [inputHistory, setInputHistory] = useState<string[]>([]);
   /** 첫 Ctrl+C를 누른 시각과, 종료 안내를 보여주는지 여부 */
   const lastCtrlCRef = useRef(0);
@@ -263,7 +267,13 @@ export function App({ apiKey, options }: AppProps) {
     const pending = approvalRef.current;
     if (!pending) return;
     const isCommand = pending.request.type === 'command';
-    if (approveAll) autoApproveRef.current[isCommand ? 'command' : 'file'] = true;
+    if (approveAll) {
+      autoApproveRef.current = {
+        ...autoApproveRef.current,
+        [isCommand ? 'command' : 'file']: true,
+      };
+      setAutoApprove(autoApproveRef.current);
+    }
     approvalRef.current = null;
     setApproval(null);
     setStatus(approved ? (isCommand ? 'Running...' : 'Applying...') : 'Rejected');
@@ -273,7 +283,7 @@ export function App({ apiKey, options }: AppProps) {
         ? {
             kind: 'decision',
             text: approveAll
-              ? `✔ ${verb} (이번 요청의 나머지 ${isCommand ? '명령' : '파일 변경'}도 ${verb})`
+              ? `✔ ${verb} (이 세션의 ${isCommand ? '명령' : '파일 변경'}은 이제 자동으로 ${verb}, /clear로 해제)`
               : `✔ ${verb}`,
             color: 'green',
           }
@@ -363,6 +373,8 @@ export function App({ apiKey, options }: AppProps) {
     setPendingText('');
     setHistory([]);
     setUsage(null);
+    autoApproveRef.current = { file: false, command: false };
+    setAutoApprove(autoApproveRef.current);
     setStatus('Cleared');
   };
 
@@ -591,7 +603,6 @@ export function App({ apiKey, options }: AppProps) {
     committedRef.current = 0;
     hasRepliedRef.current = false;
     splitRef.current = createSplitState();
-    autoApproveRef.current = { file: false, command: false };
     setInputHistory((previous) => pushHistory(previous, text));
     appendStatic({ kind: 'user', text });
     setMessageCount((count) => count + 1);
@@ -767,6 +778,7 @@ export function App({ apiKey, options }: AppProps) {
           <Box flexGrow={1} flexShrink={1}>
             <Text dimColor wrap="truncate-end">
               {model} @ {new URL(resolveEndpoint(options.baseUrl).url).host} | {status}
+              {formatAutoApprove(autoApprove)}
             </Text>
           </Box>
           <Box flexShrink={0} marginLeft={1}>
@@ -1027,7 +1039,7 @@ function buildHelpText(): string {
     '키',
     '  Enter 전송, Shift+Enter 줄바꿈(안 되면 Ctrl+J), ↑↓ 이전 입력',
     '  Esc 답변 중단, Ctrl+C 두 번 종료',
-    '  승인할 때 y 적용, n 거부, a 이번 요청의 같은 종류는 모두 적용',
+    '  승인할 때 y 적용, n 거부, a 이 세션의 같은 종류는 모두 자동 적용(/clear로 해제)',
     '',
     `지침: ~/.codiq/${INSTRUCTIONS_FILE}, 프로젝트(git 최상위부터 현재 폴더까지)의 ${INSTRUCTIONS_FILE}`,
     '  /init으로 현재 폴더에 만들 수 있습니다',
@@ -1155,4 +1167,10 @@ function getRoleColor(role: ChatRole): string {
     default:
       return 'cyan';
   }
+}
+
+/** 자동 승인 중인 종류를 상태줄에 붙일 문구로 만든다. */
+function formatAutoApprove(auto: { file: boolean; command: boolean }): string {
+  const kinds = [auto.file ? '파일' : '', auto.command ? '명령' : ''].filter(Boolean);
+  return kinds.length > 0 ? ` | 자동 승인: ${kinds.join('·')}` : '';
 }
