@@ -1,3 +1,5 @@
+import { formatAgo, type SessionSummary } from '../lib/sessions.js';
+
 /** 입력창에서 /로 시작해 실행하는 명령. */
 export interface SlashCommand {
   name: string;
@@ -12,6 +14,11 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     name: 'model',
     description: '모델을 확인하거나 바꿉니다. --save를 붙이면 기본값으로 저장합니다',
     argument: '[모델] [--save]',
+  },
+  {
+    name: 'resume',
+    description: '이 폴더에서 나눈 이전 대화를 골라 이어갑니다',
+    argument: '[대화]',
   },
   { name: 'undo', description: '직전 요청에서 codiq가 바꾼 파일을 되돌립니다' },
   { name: 'diff', description: '이번 세션에서 codiq가 바꾼 파일의 변경 내용을 봅니다' },
@@ -55,9 +62,28 @@ export function looksLikeCommand(input: string): boolean {
 /** 지금 입력에 맞는 명령이나 인자 목록. 없으면 빈 배열이다. */
 export function getSuggestions(
   input: string,
-  context: { models: string[]; currentModel: string },
+  context: {
+    models: string[];
+    currentModel: string;
+    sessions: SessionSummary[];
+    currentSessionId: string | null;
+  },
 ): Suggestion[] {
   if (!input.startsWith('/') || input.includes('\n')) return [];
+
+  const resumeArgument = /^\/resume\s+(.*)$/i.exec(input);
+  if (resumeArgument) {
+    const query = resumeArgument[1].trim().toLowerCase();
+    return rank(context.sessions, query, (session) => session.title).map((session) => {
+      const current = session.id === context.currentSessionId ? ' · 지금 대화' : '';
+      return {
+        label: session.title || '(제목 없음)',
+        description: `${formatAgo(session.updatedAt)} · 질문 ${session.questionCount}개${current}`,
+        value: `/resume ${session.id}`,
+        completion: `/resume ${session.id}`,
+      };
+    });
+  }
 
   const modelArgument = /^\/model\s+(.*)$/i.exec(input);
   if (modelArgument) {

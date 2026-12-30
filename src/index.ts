@@ -80,6 +80,7 @@ program
   .option('-m, --model <model>', `모델명 (기본값: 저장된 설정 또는 ${DEFAULT_MODEL})`)
   .option('-u, --base-url <url>', `API URL (기본값: 저장된 설정 또는 ${DEFAULT_BASE_URL})`)
   .option('-s, --system <text>', 'System 프롬프트', DEFAULT_SYSTEM_PROMPT)
+  .option('-r, --resume', '이 폴더에서 나눈 이전 대화를 골라 이어서 시작합니다')
   .option(
     '--context-size <tokens>',
     '컨텍스트 크기(토큰). 기본값: 저장된 설정 또는 자동 감지',

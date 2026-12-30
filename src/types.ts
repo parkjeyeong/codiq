@@ -19,6 +19,8 @@ export interface ChatMessage {
 }
 
 export interface CliOptions {
+  /** 시작하자마자 이전 대화 목록을 연다. */
+  resume?: boolean;
   model: string;
   baseUrl: string;
   system: string;

@@ -10,6 +10,16 @@ import { fetchModels } from '../lib/setup.js';
 import type { DiffLine, FileDiff } from '../lib/diff.js';
 import { diffSession, revertEdits, type AppliedEdit } from '../lib/edits.js';
 import type { ChangeRequest, FileChange } from '../lib/tools.js';
+import {
+  createSessionId,
+  formatAgo,
+  listSessions,
+  loadSession,
+  makeTitle,
+  saveSession,
+  type SessionData,
+  type SessionSummary,
+} from '../lib/sessions.js';
 import { checkForUpdate, type UpdateInfo } from '../lib/update.js';
 import type { ChatMessage, ChatRole, CliOptions } from '../types.js';
 import { VERSION } from '../version.js';
@@ -36,6 +46,8 @@ const MENU_SIZE = 6;
 const INIT_PROMPT = `이 프로젝트를 분석해서 작업 디렉터리에 ${INSTRUCTIONS_FILE} 파일을 만들어 주세요. 이 파일은 앞으로 codiq가 매 질문마다 읽는 프로젝트 지침입니다. 먼저 프로젝트 구조와 설정 파일(package.json 등), README를 확인한 뒤, 다음 내용을 짧고 구체적으로 정리하세요: 프로젝트가 하는 일, 주요 폴더와 파일의 역할, 빌드·테스트·실행 명령, 코드 스타일과 지켜야 할 규칙. 확인하지 못한 내용은 지어내지 마세요. 파일은 한국어로 작성하세요. 이미 ${INSTRUCTIONS_FILE}가 있으면 내용을 읽고, 사용자가 쓴 규칙은 그대로 두고 빠진 정보만 보완하세요.`;
 /** 이 시간 안에 Ctrl+C를 한 번 더 누르면 종료한다. */
 const EXIT_CONFIRM_MS = 1000;
+/** 이전 대화를 불러올 때 화면에 다시 보여 줄 최근 질문 수. 모델에는 전체 기록을 보낸다. */
+const RESUMED_QUESTIONS_SHOWN = 10;
 const EXIT_HINT = 'Ctrl+C를 한 번 더 누르면 종료합니다.';
 const FILE_APPROVAL_HELP = 'y 적용 | n 거부 | a 이 세션의 파일 변경은 모두 적용 | Esc 중단';
 const COMMAND_APPROVAL_HELP = 'y 실행 | n 거부 | a 이 세션의 명령은 모두 실행 | Esc 중단';
@@ -126,6 +138,11 @@ export function App({ apiKey, options }: AppProps) {
   const autoApproveRef = useRef({ file: false, command: false });
   const [autoApprove, setAutoApprove] = useState(autoApproveRef.current);
   const [inputHistory, setInputHistory] = useState<string[]>([]);
+  const inputHistoryRef = useRef(inputHistory);
+  /** 지금 이어가는 대화. 첫 질문을 마칠 때 만들고, /clear 하면 새로 시작한다. */
+  const sessionRef = useRef<SessionData | null>(null);
+  /** /resume 목록에 보여 줄 이 폴더의 저장된 대화 */
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
   /** 첫 Ctrl+C를 누른 시각과, 종료 안내를 보여주는지 여부 */
   const lastCtrlCRef = useRef(0);
   const exitHintTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -201,6 +218,15 @@ export function App({ apiKey, options }: AppProps) {
   useEffect(() => {
     historyRef.current = history;
   }, [history]);
+
+  useEffect(() => {
+    inputHistoryRef.current = inputHistory;
+  }, [inputHistory]);
+
+  // codiq --resume으로 시작하면 바로 이전 대화 목록을 연다.
+  useEffect(() => {
+    if (options.resume) void openResumeList();
+  }, []);
 
   // 생각하는 동안 경과 시간을 1초마다 갱신한다.
   useEffect(() => {
@@ -375,8 +401,95 @@ export function App({ apiKey, options }: AppProps) {
     setUsage(null);
     autoApproveRef.current = { file: false, command: false };
     setAutoApprove(autoApproveRef.current);
+    sessionRef.current = null;
     setStatus('Cleared');
   };
+
+  /** 질문 하나를 마칠 때마다 대화를 저장한다. 터미널을 그냥 닫아도 이어갈 수 있게 한다. */
+  const saveCurrentSession = (question: string, answer: string, nextHistory: ChatMessage[]) => {
+    const now = Date.now();
+    const previous = sessionRef.current;
+    const session: SessionData = {
+      version: 1,
+      id: previous?.id ?? createSessionId(),
+      cwd: process.cwd(),
+      title: previous?.title ?? makeTitle(question),
+      createdAt: previous?.createdAt ?? now,
+      updatedAt: now,
+      model,
+      history: nextHistory,
+      transcript: [...(previous?.transcript ?? []), { question, answer }],
+      inputHistory: pushHistory(inputHistoryRef.current, question),
+    };
+    sessionRef.current = session;
+    saveSession(session).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      showNotice(`대화를 저장하지 못했습니다: ${message}`);
+    });
+  };
+
+  /** 이 폴더의 저장된 대화 목록을 연다. 고르면 /resume <id>가 실행된다. */
+  const openResumeList = async () => {
+    const list = await listSessions(process.cwd()).catch(() => []);
+    if (list.length === 0) {
+      showNotice('이 폴더에서 저장된 이전 대화가 없습니다.');
+      return;
+    }
+    setSessions(list);
+    setInput('/resume ');
+  };
+
+  /** 저장된 대화를 불러와 화면을 다시 그리고, 모델에 보낼 기록도 이어 붙인다. */
+  const resumeSession = async (id: string) => {
+    const session = await loadSession(process.cwd(), id);
+    if (!session) {
+      showNotice(`대화를 찾을 수 없습니다: ${id}. /resume으로 목록을 확인하세요.`);
+      return;
+    }
+
+    process.stdout.write('\x1b[2J\x1b[H');
+    const update = updateRef.current;
+    const shown = session.transcript.slice(-RESUMED_QUESTIONS_SHOWN);
+    const hidden = session.transcript.length - shown.length;
+    const modelNote =
+      session.model && session.model !== model
+        ? `\n그때 모델은 ${session.model}이었고, 지금은 ${model}로 이어갑니다.`
+        : '';
+    const items: StaticContent[] = [
+      { kind: 'header' },
+      ...(update ? [{ kind: 'update' as const, update }] : []),
+      ...(hidden > 0 ? [{ kind: 'notice' as const, text: `… 이전 질문 ${hidden}개 생략` }] : []),
+      ...shown.flatMap((entry): StaticContent[] => [
+        { kind: 'user', text: entry.question },
+        { kind: 'reply', text: entry.answer || '(답변이 비어 있습니다.)', isFirst: true },
+      ]),
+      {
+        kind: 'notice',
+        text: `이전 대화를 불러왔습니다. (질문 ${session.transcript.length}개, ${formatAgo(session.updatedAt)})${modelNote}`,
+      },
+    ];
+    setStaticItems(items.map((item) => ({ ...item, id: nextStaticId.current++ })));
+    setStaticKey((key) => key + 1);
+    setMessageCount(session.transcript.length * 2);
+    setPendingText('');
+    setHistory(session.history);
+    setInputHistory(session.inputHistory);
+    setUsage(null);
+    autoApproveRef.current = { file: false, command: false };
+    setAutoApprove(autoApproveRef.current);
+    modelNotesRef.current = [];
+    sessionRef.current = session;
+    setStatus('Resumed');
+  };
+
+  // /resume 목록을 열 때마다 저장된 대화를 다시 읽는다.
+  const isResumeInput = /^\/resume\s/i.test(input);
+  useEffect(() => {
+    if (!isResumeInput) return;
+    void listSessions(process.cwd())
+      .then(setSessions)
+      .catch(() => setSessions([]));
+  }, [isResumeInput]);
 
   // /model 목록을 쓰기 시작하면 서버의 모델 목록을 불러온다.
   useEffect(() => {
@@ -389,7 +502,12 @@ export function App({ apiKey, options }: AppProps) {
 
   const suggestions: Suggestion[] = isStreaming
     ? []
-    : getSuggestions(input, { models, currentModel: model });
+    : getSuggestions(input, {
+        models,
+        currentModel: model,
+        sessions,
+        currentSessionId: sessionRef.current?.id ?? null,
+      });
   const selectedIndex = Math.min(menuIndex, Math.max(suggestions.length - 1, 0));
 
   // 입력이 바뀌면 목록의 첫 항목부터 고른다.
@@ -433,8 +551,11 @@ export function App({ apiKey, options }: AppProps) {
     }
 
     setInput('');
-    setInputHistory((previous) => pushHistory(previous, value.trim()));
     const { command, args } = parsed;
+    // /resume <id>는 목록에서 고른 값이라 이전 입력으로 남기지 않는다.
+    if (command.name !== 'resume') {
+      setInputHistory((previous) => pushHistory(previous, value.trim()));
+    }
     switch (command.name) {
       case 'clear':
         clearConversation();
@@ -452,6 +573,9 @@ export function App({ apiKey, options }: AppProps) {
         return true;
       case 'init':
         void submitMessage(value.trim(), INIT_PROMPT);
+        return true;
+      case 'resume':
+        void (args.trim() ? resumeSession(args.trim()) : openResumeList());
         return true;
       case 'undo':
         appendStatic({ kind: 'user', text: value.trim() });
@@ -666,21 +790,26 @@ export function App({ apiKey, options }: AppProps) {
       // 로컬 안내처럼 스트리밍되지 않은 답변은 따로 붙인다.
       const streamed = streamedRef.current.trimEnd();
       const isStreamedAnswer = streamed.length > 0 && streamed.endsWith(answer.trim());
-      finishReply(`${isStreamedAnswer ? '' : answer}${formatChanges(changes)}`);
+      const ending = `${isStreamedAnswer ? '' : answer}${formatChanges(changes)}`;
+      finishReply(ending);
       // 읽은 파일 같은 도구 결과까지 남겨, 이어지는 질문에서 다시 읽지 않게 한다.
       setHistory(nextHistory);
+      saveCurrentSession(text, joinAnswer(streamed, ending), nextHistory);
       setStatus('Ready');
     } catch (error) {
       if (controller.signal.aborted) {
         // 중단한 답변도 화면과 대화 기록에 남겨, 이어서 질문할 때 맥락이 끊기지 않게 한다.
         const partial = streamedRef.current.trim();
         const note = '(사용자가 답변을 중단했습니다.)';
-        finishReply(`_(중단됨)_${formatChanges(changes)}`);
-        setHistory([
+        const ending = `_(중단됨)_${formatChanges(changes)}`;
+        finishReply(ending);
+        const nextHistory: ChatMessage[] = [
           ...historyRef.current,
           { role: 'user', content: modelPrompt },
           { role: 'assistant', content: partial ? `${partial}\n\n${note}` : note },
-        ]);
+        ];
+        setHistory(nextHistory);
+        saveCurrentSession(text, joinAnswer(partial, ending), nextHistory);
         setStatus('Stopped');
       } else {
         const message = error instanceof Error ? error.message : String(error);
@@ -857,8 +986,9 @@ function StaticBlock({
         </Box>
       );
     case 'notice':
+      // 답변 바로 뒤에 오는 안내(불러온 대화 끝 등)는 답변과 붙지 않게 띄운다.
       return (
-        <Box marginBottom={1}>
+        <Box marginTop={previous === 'reply' ? 1 : 0} marginBottom={1}>
           <Text dimColor>{item.text}</Text>
         </Box>
       );
@@ -1167,6 +1297,11 @@ function getRoleColor(role: ChatRole): string {
     default:
       return 'cyan';
   }
+}
+
+/** 화면에 나눠 출력한 답변을 저장용으로 하나로 합친다. */
+function joinAnswer(streamed: string, ending: string): string {
+  return [streamed.trim(), ending.trim()].filter(Boolean).join('\n');
 }
 
 /** 자동 승인 중인 종류를 상태줄에 붙일 문구로 만든다. */
